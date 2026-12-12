@@ -94,9 +94,11 @@ Todas las entidades editables: `id` uuidv7 (Postgres 18 `uuidv7()`), `createdBy/
 ## Permisos
 
 `crm:companies.read|write`, `crm:contacts.read|write`, `crm:deals.read|write`, `crm:activities.read|write`,
-`crm:pipelines.write`, `crm:import.write` (y `platform:admin`). El realm de dev del platform hoy define sólo
-`crm:contacts.read|write|remove` y `crm:deals.read|write`: **faltan** `crm:companies.*`, `crm:activities.*`,
-`crm:pipelines.write` y `crm:import.write` (ver "Desarrollo local").
+`crm:pipelines.write`, `crm:import.write` (y `platform:admin`). El realm de dev del platform
+(`compose/keycloak/konnectere-realm.json`) define los 11 permisos del CRM (`crm:contacts.read|write|remove`,
+`crm:companies.read|write`, `crm:deals.read|write`, `crm:activities.read|write`, `crm:pipelines.write`, `crm:import.write`).
+El rol `crm-manager` los incluye todos; `crm-viewer` sólo tiene lectura (`contacts.read`, `deals.read`, `companies.read`,
+`activities.read`). El usuario `demo.admin` tiene `platform-admin` y `demo.viewer` tiene `crm-viewer`.
 
 ## Integraciones opcionales (puertos)
 
@@ -142,7 +144,7 @@ pnpm build && pnpm db:seed   # datos demo ficticios (SEED_OWNER_ID = userId del 
 pnpm dev                 # http://localhost:3003/api/crm/v1/health
 ```
 
-Para que un usuario del realm de dev use todo el CRM necesita los permisos faltantes en Keycloak (o el rol `platform-admin`).
+Para que un usuario del realm de dev use todo el CRM necesita el rol `crm-manager` (o `platform-admin`, como `demo.admin`); `demo.viewer` sólo lee.
 El seed (`src/cli/seed.ts`) crea un pipeline "Ventas" con 6 etapas, 8 empresas (Acme, Globex, Initech...), 24 contactos, 30 deals
 y actividades; se niega a correr con `NODE_ENV=production` y es idempotente (`--force` agrega igualmente).
 
