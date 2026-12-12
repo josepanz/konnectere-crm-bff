@@ -1,3 +1,9 @@
+## [1.2.0-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.3...v1.2.0-beta.1) (2026-12-12)
+
+### Features
+
+* **ci:** job security (gitleaks, Trivy, jscpd) y refactors para sonarjs y límites de tamaño ([68c3957](https://github.com/josepanz/konnectere-crm-bff/commit/68c3957f5a2e0f691e5ed9670495311b20408259))
+
 ## [1.1.3](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.2...v1.1.3) (2026-12-12)
 
 ### Bug Fixes
