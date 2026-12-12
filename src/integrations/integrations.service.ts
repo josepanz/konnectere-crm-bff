@@ -62,8 +62,9 @@ export class IntegrationsService {
       occurredAt: new Date().toISOString(),
     };
     const key = `crm-audit-${randomUUID()}`;
-    await this.dispatch('AUDIT', adapter, event as unknown as Prisma.InputJsonValue, key, () =>
-      this.auditPort.record(event, key),
+    await this.dispatch(
+      { kind: 'AUDIT', adapter, payload: event as unknown as Prisma.InputJsonValue, key },
+      () => this.auditPort.record(event, key),
     );
   }
 
@@ -72,10 +73,12 @@ export class IntegrationsService {
     const adapter = this.config.integrations.notifier.adapter;
     if (adapter === 'none') return;
     await this.dispatch(
-      'NOTIFICATION',
-      adapter,
-      message as unknown as Prisma.InputJsonValue,
-      message.key,
+      {
+        kind: 'NOTIFICATION',
+        adapter,
+        payload: message as unknown as Prisma.InputJsonValue,
+        key: message.key,
+      },
       () => this.notifier.send(message),
     );
   }
@@ -91,12 +94,15 @@ export class IntegrationsService {
   }
 
   private async dispatch(
-    kind: 'NOTIFICATION' | 'AUDIT',
-    adapter: 'log' | 'http',
-    payload: Prisma.InputJsonValue,
-    key: string,
+    job: {
+      kind: 'NOTIFICATION' | 'AUDIT';
+      adapter: 'log' | 'http';
+      payload: Prisma.InputJsonValue;
+      key: string;
+    },
     send: () => Promise<void>,
   ): Promise<void> {
+    const { kind, adapter, payload, key } = job;
     try {
       if (adapter === 'log') {
         await send();

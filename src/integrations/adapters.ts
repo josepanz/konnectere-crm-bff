@@ -36,12 +36,11 @@ export class LogAudit extends AuditPort {
 
 /** POST JSON M2M con `X-Api-Key` e `Idempotency-Key`. 5xx/red/408/429 reintentables; el resto de 4xx permanente. */
 async function postJson(
-  fetchFn: FetchLike,
-  target: HttpTarget,
-  timeoutMs: number,
+  endpoint: { fetchFn: FetchLike; target: HttpTarget; timeoutMs: number },
   headers: Record<string, string>,
   body: unknown,
 ): Promise<void> {
+  const { fetchFn, target, timeoutMs } = endpoint;
   let response: Response;
   try {
     response = await fetchFn(target.url, {
@@ -71,9 +70,7 @@ export class HttpNotifier extends NotifierPort {
 
   send(message: NotificationMessage): Promise<void> {
     return postJson(
-      this.fetchFn,
-      this.target,
-      this.timeoutMs,
+      { fetchFn: this.fetchFn, target: this.target, timeoutMs: this.timeoutMs },
       {
         'idempotency-key': message.key,
         'x-source-service': 'crm',
@@ -106,9 +103,7 @@ export class HttpAudit extends AuditPort {
 
   record(event: AuditEvent, idempotencyKey: string): Promise<void> {
     return postJson(
-      this.fetchFn,
-      this.target,
-      this.timeoutMs,
+      { fetchFn: this.fetchFn, target: this.target, timeoutMs: this.timeoutMs },
       {
         'idempotency-key': idempotencyKey,
         'x-source-service': 'crm',
