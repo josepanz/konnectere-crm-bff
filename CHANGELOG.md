@@ -1,3 +1,9 @@
+## [1.3.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.0...v1.3.1) (2026-12-12)
+
+### Bug Fixes
+
+* **k8s:** ServiceAccount del Deployment y del Job de migracion, y plantilla de GitLab actualizada ([7161663](https://github.com/josepanz/konnectere-crm-bff/commit/716166383da90389e296181d03df358d4f6b3b54))
+
 ## [1.3.1-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.0...v1.3.1-next.1) (2026-12-12)
 
 ### Bug Fixes
