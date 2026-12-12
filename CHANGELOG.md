@@ -1,3 +1,9 @@
+## [1.3.0-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.2.0...v1.3.0-beta.1) (2026-12-12)
+
+### Features
+
+* **docker:** imagen mínima con targets runtime y migrate, migraciones como Job (ADR 0013) ([39ef4fb](https://github.com/josepanz/konnectere-crm-bff/commit/39ef4fb4b3528bc513cbe3854e579ddeac3de18f))
+
 ## [1.2.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.3...v1.2.0) (2026-12-12)
 
 ### Features
