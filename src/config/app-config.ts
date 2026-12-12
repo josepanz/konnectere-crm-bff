@@ -110,7 +110,9 @@ function httpTarget(
 }
 
 /** Valida el entorno y devuelve la configuración tipada. Lanza `ConfigError` con todos los problemas. */
-export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+export function loadConfig(raw: Record<string, string | undefined> = process.env): AppConfig {
+  // Una variable vacía (`NOTIFIER_API_KEY=` en el .env) equivale a no definida.
+  const env = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== ''));
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(env)'}: ${i.message}`);
