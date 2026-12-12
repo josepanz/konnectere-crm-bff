@@ -1,0 +1,9 @@
+## 1.0.0 (2026-12-12)
+
+### Features
+
+* configuración, núcleo, integraciones y salud ([0613265](https://github.com/josepanz/konnectere-crm-bff/commit/06132658f53ba8633b6838d442b7a4599943f899))
+* **db:** esquema Prisma del dominio CRM y migración inicial ([9fb5f3d](https://github.com/josepanz/konnectere-crm-bff/commit/9fb5f3d245918bf3947114f8c301bc0f277c6f67))
+* deals con kanban, pipelines configurables y dashboard ([206428b](https://github.com/josepanz/konnectere-crm-bff/commit/206428bb2fc70e9a7599d3215dc6f855d94f68e6))
+* empresas, contactos (import/export CSV), etiquetas y actividades ([5782c8d](https://github.com/josepanz/konnectere-crm-bff/commit/5782c8d162f2e999ca3f77ece06d9372cf769998))
+* **seed:** datos demo ficticios ([2d7129c](https://github.com/josepanz/konnectere-crm-bff/commit/2d7129c4a1d77a8d727783e1eeb28c319a385fe8))
