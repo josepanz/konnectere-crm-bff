@@ -1,3 +1,23 @@
+## [1.2.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.3...v1.2.0) (2026-12-12)
+
+### Features
+
+* **ci:** job security (gitleaks, Trivy, jscpd) y refactors para sonarjs y límites de tamaño ([68c3957](https://github.com/josepanz/konnectere-crm-bff/commit/68c3957f5a2e0f691e5ed9670495311b20408259))
+
+### Bug Fixes
+
+* **security:** runtime sin npm, corepack ni yarn (hallazgos de Trivy image en el tar de npm) ([199ff88](https://github.com/josepanz/konnectere-crm-bff/commit/199ff887942e810062cde6a2c0a655c4ae3aa3dc))
+
+## [1.2.0-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.3...v1.2.0-next.1) (2026-12-12)
+
+### Features
+
+* **ci:** job security (gitleaks, Trivy, jscpd) y refactors para sonarjs y límites de tamaño ([68c3957](https://github.com/josepanz/konnectere-crm-bff/commit/68c3957f5a2e0f691e5ed9670495311b20408259))
+
+### Bug Fixes
+
+* **security:** runtime sin npm, corepack ni yarn (hallazgos de Trivy image en el tar de npm) ([199ff88](https://github.com/josepanz/konnectere-crm-bff/commit/199ff887942e810062cde6a2c0a655c4ae3aa3dc))
+
 ## [1.2.0-beta.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.2.0-beta.1...v1.2.0-beta.2) (2026-12-12)
 
 ### Bug Fixes
