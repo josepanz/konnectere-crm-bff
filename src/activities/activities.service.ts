@@ -1,0 +1,185 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Ctx } from '../common/ctx.js';
+import { conflictOrNotFound } from '../common/errors.js';
+import { paginate, parseSort, type Page, type SortSpec } from '../common/pagination.js';
+import { assertRefs } from '../common/refs.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { IntegrationsService } from '../integrations/integrations.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type {
+  ActivityQuery,
+  CreateActivity,
+  TimelineQuery,
+  UpdateActivity,
+} from './activity.dto.js';
+
+export const activityInclude = {
+  company: { select: { id: true, name: true } },
+  contact: { select: { id: true, name: true } },
+  deal: { select: { id: true, title: true } },
+} satisfies Prisma.ActivityInclude;
+export type ActivityView = Prisma.ActivityGetPayload<{ include: typeof activityInclude }>;
+
+const SORTS = { createdAt: 'date', updatedAt: 'date', dueAt: 'date', subject: 'string' } as const;
+
+@Injectable()
+export class ActivitiesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly integrations: IntegrationsService,
+  ) {}
+
+  list(query: ActivityQuery): Promise<Page<ActivityView>> {
+    const sort = parseSort(query.sort, SORTS, { field: 'createdAt', dir: 'desc' });
+    const now = new Date();
+    const dueAt: Prisma.DateTimeNullableFilter = {
+      ...(query.overdue ? { lt: now } : {}),
+      ...(query.dueFrom ? { gte: query.dueFrom } : {}),
+      ...(query.dueTo ? { lte: query.dueTo } : {}),
+      // Ordenar por vencimiento deja fuera las actividades sin fecha (el campo de orden no puede ser nulo).
+      ...(sort.field === 'dueAt' ? { not: null } : {}),
+    };
+    const filters: Prisma.ActivityWhereInput = {
+      deletedAt: null,
+      ...(query.type ? { type: query.type } : {}),
+      ...(query.ownerId ? { ownerId: query.ownerId } : {}),
+      ...(query.companyId ? { companyId: query.companyId } : {}),
+      ...(query.contactId ? { contactId: query.contactId } : {}),
+      ...(query.dealId ? { dealId: query.dealId } : {}),
+      ...(query.system === false ? { system: false } : {}),
+      ...(query.completed === undefined
+        ? {}
+        : query.completed
+          ? { completedAt: { not: null } }
+          : { completedAt: null }),
+      ...(query.overdue ? { completedAt: null } : {}),
+      ...(Object.keys(dueAt).length > 0 ? { dueAt } : {}),
+      ...(query.q ? { subject: { contains: query.q, mode: 'insensitive' } } : {}),
+    };
+    return this.page(filters, sort, query);
+  }
+
+  /** Línea de tiempo de una empresa: sus actividades y las de sus contactos y deals. */
+  companyTimeline(companyId: string, query: TimelineQuery): Promise<Page<ActivityView>> {
+    return this.page(
+      {
+        deletedAt: null,
+        OR: [
+          { companyId },
+          { contact: { companyId, deletedAt: null } },
+          { deal: { companyId, deletedAt: null } },
+        ],
+      },
+      { field: 'createdAt', dir: 'desc', kind: 'date' },
+      query,
+    );
+  }
+
+  /** Línea de tiempo de un contacto: sus actividades y las de sus deals. */
+  contactTimeline(contactId: string, query: TimelineQuery): Promise<Page<ActivityView>> {
+    return this.page(
+      { deletedAt: null, OR: [{ contactId }, { deal: { contactId, deletedAt: null } }] },
+      { field: 'createdAt', dir: 'desc', kind: 'date' },
+      query,
+    );
+  }
+
+  private page(
+    filters: Prisma.ActivityWhereInput,
+    sort: SortSpec,
+    query: { cursor?: string | undefined; limit: number },
+  ): Promise<Page<ActivityView>> {
+    return paginate<ActivityView, Prisma.ActivityWhereInput>({
+      limit: query.limit,
+      cursor: query.cursor,
+      sort,
+      find: ({ after, orderBy, take }) =>
+        this.prisma.activity.findMany({
+          where: after ? { AND: [filters, after] } : filters,
+          orderBy,
+          take,
+          include: activityInclude,
+        }),
+    });
+  }
+
+  async get(id: string): Promise<ActivityView> {
+    const activity = await this.prisma.activity.findFirst({
+      where: { id, deletedAt: null },
+      include: activityInclude,
+    });
+    if (!activity) throw new NotFoundException('Actividad no encontrada');
+    return activity;
+  }
+
+  async create(ctx: Ctx, input: CreateActivity): Promise<ActivityView> {
+    await assertRefs(this.prisma, input);
+    const { ownerId, ...data } = input;
+    const activity = await this.prisma.activity.create({
+      data: {
+        ...data,
+        ownerId: ownerId ?? ctx.userId,
+        createdBy: ctx.userId,
+        updatedBy: ctx.userId,
+      },
+      include: activityInclude,
+    });
+    await this.integrations.audit(ctx, 'crm.activity.create', {
+      type: 'activity',
+      id: activity.id,
+    });
+    return activity;
+  }
+
+  async update(
+    ctx: Ctx,
+    id: string,
+    expected: number,
+    input: UpdateActivity,
+  ): Promise<ActivityView> {
+    await assertRefs(this.prisma, input);
+    const { completed, version: _version, ...data } = input;
+    const activity = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.activity.updateMany({
+        where: { id, version: expected, deletedAt: null },
+        data: {
+          ...data,
+          ...(completed === undefined ? {} : { completedAt: completed ? new Date() : null }),
+          // Si cambia el vencimiento se vuelve a avisar cuando venza.
+          ...(data.dueAt !== undefined ? { overdueNotifiedAt: null } : {}),
+          updatedBy: ctx.userId,
+          version: { increment: 1 },
+        },
+      });
+      if (result.count === 0) {
+        throw conflictOrNotFound(
+          'registro',
+          await tx.activity.findFirst({
+            where: { id, deletedAt: null },
+            select: { version: true },
+          }),
+        );
+      }
+      return tx.activity.findUniqueOrThrow({ where: { id }, include: activityInclude });
+    });
+    await this.integrations.audit(ctx, 'crm.activity.update', { type: 'activity', id });
+    return activity;
+  }
+
+  async remove(ctx: Ctx, id: string, expected?: number): Promise<void> {
+    const result = await this.prisma.activity.updateMany({
+      where: { id, deletedAt: null, ...(expected === undefined ? {} : { version: expected }) },
+      data: { deletedAt: new Date(), updatedBy: ctx.userId, version: { increment: 1 } },
+    });
+    if (result.count === 0) {
+      throw conflictOrNotFound(
+        'registro',
+        await this.prisma.activity.findFirst({
+          where: { id, deletedAt: null },
+          select: { version: true },
+        }),
+      );
+    }
+    await this.integrations.audit(ctx, 'crm.activity.delete', { type: 'activity', id });
+  }
+}
