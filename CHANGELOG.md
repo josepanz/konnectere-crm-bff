@@ -1,3 +1,10 @@
+## [1.0.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.0.0...v1.0.1) (2026-12-12)
+
+### Bug Fixes
+
+* **config:** tratar variables de entorno vacías como no definidas ([b1a1fdd](https://github.com/josepanz/konnectere-crm-bff/commit/b1a1fdd754c7383dd6c13d4d00510071a149222e))
+* **csv:** no prefijar teléfonos ni números al exportar ([e8a570a](https://github.com/josepanz/konnectere-crm-bff/commit/e8a570ae1c94e12608aa2db16962c88782ea6992))
+
 ## [1.0.1-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.0.0...v1.0.1-next.1) (2026-12-12)
 
 ### Bug Fixes
