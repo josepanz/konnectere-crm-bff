@@ -12,7 +12,10 @@ import { decodeCursor, encodeCursor, paginate, parseSort } from './pagination.js
 describe('csv', () => {
   it('neutraliza fórmulas y escapa comillas, comas y saltos de línea', () => {
     expect(sanitizeCell('=1+1')).toBe("'=1+1");
-    expect(sanitizeCell('-5')).toBe("'-5");
+    expect(sanitizeCell('-5+2')).toBe("'-5+2");
+    expect(sanitizeCell('@SUM(A1)')).toBe("'@SUM(A1)");
+    expect(sanitizeCell('+595 981 123456')).toBe('+595 981 123456');
+    expect(sanitizeCell('-5')).toBe('-5');
     expect(sanitizeCell('normal')).toBe('normal');
     expect(csvCell('a,b')).toBe('"a,b"');
     expect(csvCell('di "hola"')).toBe('"di ""hola"""');
@@ -114,6 +117,11 @@ describe('config', () => {
     expect(dev.swaggerEnabled).toBe(true);
     expect(dev.integrations.notifier.adapter).toBe('log');
     expect(loadConfig({ ...base, NODE_ENV: 'production' }).swaggerEnabled).toBe(false);
+  });
+
+  it('trata las variables vacías como no definidas (.env.template)', () => {
+    const cfg = loadConfig({ ...base, NOTIFIER_API_KEY: '', AUDIT_URL: '', SESSION_JWT_KEYS: '' });
+    expect(cfg.integrations.audit.http).toBeUndefined();
   });
 
   it('valida: db requerida, redis/jwt, adaptadores http con url y key', () => {
