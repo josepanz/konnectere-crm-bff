@@ -1,5 +1,7 @@
 /** Neutraliza inyección de fórmulas en planillas: prefija con `'` los valores que empiezan con = + - @ o tab/CR. */
 export function sanitizeCell(value: string): string {
+  // Los números y teléfonos (`+595 981 123456`, `-5`) no son fórmulas: se dejan intactos.
+  if (/^[+-]?\d[\d ().-]*$/.test(value)) return value;
   return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 }
 
