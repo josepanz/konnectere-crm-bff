@@ -1,0 +1,245 @@
+// Esquema de konnectere-crm-bff. Postgres 18 (uuidv7() nativo).
+// Convenciones: ids uuidv7, auditoría (createdBy/updatedBy = userId de la sesión), borrado lógico (deletedAt)
+// y `version` para concurrencia optimista.
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CompanySize {
+  MICRO
+  SMALL
+  MEDIUM
+  LARGE
+  ENTERPRISE
+}
+
+enum StageKind {
+  OPEN
+  WON
+  LOST
+}
+
+enum ActivityType {
+  CALL
+  MEETING
+  TASK
+  NOTE
+}
+
+enum OutboxKind {
+  NOTIFICATION
+  AUDIT
+}
+
+enum OutboxStatus {
+  PENDING
+  SENT
+  DEAD
+}
+
+model Tag {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name      String   @unique @db.VarChar(60)
+  color     String?  @db.VarChar(16)
+  createdBy String   @db.VarChar(128)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  companies Company[]
+  contacts  Contact[]
+  deals     Deal[]
+
+  @@map("tag")
+}
+
+model Company {
+  id        String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name      String       @db.VarChar(200)
+  /// Documento fiscal genérico (RUC, NIT, RFC, EIN...): texto libre.
+  taxId     String?      @db.VarChar(50)
+  industry  String?      @db.VarChar(100)
+  size      CompanySize?
+  website   String?      @db.VarChar(300)
+  address   String?      @db.VarChar(300)
+  city      String?      @db.VarChar(100)
+  country   String?      @db.VarChar(2)
+  ownerId   String       @db.VarChar(128)
+  createdBy String       @db.VarChar(128)
+  updatedBy String       @db.VarChar(128)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime?    @db.Timestamptz(3)
+  version   Int          @default(1)
+
+  tags       Tag[]
+  contacts   Contact[]
+  deals      Deal[]
+  activities Activity[]
+
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "company_name_trgm")
+  @@index([ownerId])
+  @@index([deletedAt, createdAt, id])
+  @@map("company")
+}
+
+model Contact {
+  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name      String    @db.VarChar(200)
+  /// Siempre en minúsculas; clave de idempotencia del import CSV.
+  email     String?   @unique @db.VarChar(320)
+  phone     String?   @db.VarChar(40)
+  jobTitle  String?   @db.VarChar(120)
+  companyId String?   @db.Uuid
+  ownerId   String    @db.VarChar(128)
+  createdBy String    @db.VarChar(128)
+  updatedBy String    @db.VarChar(128)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+  version   Int       @default(1)
+
+  company    Company?   @relation(fields: [companyId], references: [id])
+  tags       Tag[]
+  deals      Deal[]
+  activities Activity[]
+
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "contact_name_trgm")
+  @@index([email(ops: raw("gin_trgm_ops"))], type: Gin, map: "contact_email_trgm")
+  @@index([companyId])
+  @@index([ownerId])
+  @@index([deletedAt, createdAt, id])
+  @@map("contact")
+}
+
+model Pipeline {
+  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name      String    @db.VarChar(120)
+  isDefault Boolean   @default(false)
+  createdBy String    @db.VarChar(128)
+  updatedBy String    @db.VarChar(128)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+  version   Int       @default(1)
+
+  stages Stage[]
+  deals  Deal[]
+
+  @@map("pipeline")
+}
+
+model Stage {
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  pipelineId         String    @db.Uuid
+  name               String    @db.VarChar(80)
+  position           Int
+  /// Probabilidad de cierre por defecto (0-100) que toma un deal al entrar en la etapa.
+  defaultProbability Int       @default(0)
+  kind               StageKind @default(OPEN)
+  createdBy          String    @db.VarChar(128)
+  updatedBy          String    @db.VarChar(128)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  version            Int       @default(1)
+
+  pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  deals    Deal[]
+
+  @@index([pipelineId, position])
+  @@map("stage")
+}
+
+model Deal {
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  title             String    @db.VarChar(200)
+  amount            Decimal   @default(0) @db.Decimal(18, 2)
+  /// ISO 4217.
+  currency          String    @db.Char(3)
+  pipelineId        String    @db.Uuid
+  stageId           String    @db.Uuid
+  probability       Int       @default(0)
+  expectedCloseDate DateTime? @db.Date
+  closedAt          DateTime? @db.Timestamptz(3)
+  companyId         String?   @db.Uuid
+  contactId         String?   @db.Uuid
+  ownerId           String    @db.VarChar(128)
+  createdBy         String    @db.VarChar(128)
+  updatedBy         String    @db.VarChar(128)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime? @db.Timestamptz(3)
+  version           Int       @default(1)
+
+  pipeline   Pipeline   @relation(fields: [pipelineId], references: [id])
+  stage      Stage      @relation(fields: [stageId], references: [id])
+  company    Company?   @relation(fields: [companyId], references: [id])
+  contact    Contact?   @relation(fields: [contactId], references: [id])
+  tags       Tag[]
+  activities Activity[]
+
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "deal_title_trgm")
+  @@index([stageId, deletedAt])
+  @@index([companyId])
+  @@index([contactId])
+  @@index([ownerId])
+  @@index([deletedAt, createdAt, id])
+  @@map("deal")
+}
+
+model Activity {
+  id                String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  type              ActivityType
+  subject           String       @db.VarChar(200)
+  notes             String?      @db.VarChar(4000)
+  dueAt             DateTime?    @db.Timestamptz(3)
+  completedAt       DateTime?    @db.Timestamptz(3)
+  /// true cuando la generó el sistema (ej. cambio de etapa de un deal).
+  system            Boolean      @default(false)
+  /// Marca de que ya se avisó el vencimiento al owner (evita duplicar la notificación).
+  overdueNotifiedAt DateTime?    @db.Timestamptz(3)
+  companyId         String?      @db.Uuid
+  contactId         String?      @db.Uuid
+  dealId            String?      @db.Uuid
+  ownerId           String       @db.VarChar(128)
+  createdBy         String       @db.VarChar(128)
+  updatedBy         String       @db.VarChar(128)
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime?    @db.Timestamptz(3)
+  version           Int          @default(1)
+
+  company Company? @relation(fields: [companyId], references: [id])
+  contact Contact? @relation(fields: [contactId], references: [id])
+  deal    Deal?    @relation(fields: [dealId], references: [id])
+
+  @@index([subject(ops: raw("gin_trgm_ops"))], type: Gin, map: "activity_subject_trgm")
+  @@index([ownerId, completedAt, dueAt])
+  @@index([dealId])
+  @@index([contactId])
+  @@index([companyId])
+  @@index([deletedAt, createdAt, id])
+  @@map("activity")
+}
+
+/// Cola de salida (outbox) de las integraciones opcionales (notificaciones y auditoría) por HTTP.
+model OutboxEvent {
+  id             String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  kind           OutboxKind
+  payload        Json
+  idempotencyKey String       @unique @db.VarChar(128)
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime     @default(now()) @db.Timestamptz(3)
+  lastError      String?      @db.VarChar(500)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  sentAt         DateTime?    @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@map("outbox_event")
+}
