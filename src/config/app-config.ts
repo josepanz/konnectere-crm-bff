@@ -1,0 +1,169 @@
+import { z } from 'zod';
+
+export const APP_CONFIG = Symbol('APP_CONFIG');
+
+const adapter = z.enum(['none', 'log', 'http']);
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3003),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  TRUST_PROXY: z.stringbool().default(false),
+  SWAGGER_ENABLED: z.stringbool().optional(),
+
+  DATABASE_URL: z.string().min(1),
+
+  SESSION_STRATEGY: z.enum(['redis', 'jwt']).default('redis'),
+  REDIS_URL: z.string().optional(),
+  SESSION_JWT_KEYS: z.string().optional(),
+  SESSION_JWT_ACTIVE_KID: z.string().optional(),
+  SESSION_JWT_MAX_BYTES: z.coerce.number().int().positive().optional(),
+
+  RATE_LIMIT_TTL_SECONDS: z.coerce.number().int().positive().default(60),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(600),
+
+  IMPORT_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(5 * 1024 * 1024),
+  IMPORT_MAX_ROWS: z.coerce.number().int().positive().default(20_000),
+  IMPORT_MAX_REPORTED_ERRORS: z.coerce.number().int().positive().default(200),
+
+  NOTIFIER_ADAPTER: adapter.default('log'),
+  NOTIFIER_URL: z.url().optional(),
+  NOTIFIER_API_KEY: z.string().min(1).optional(),
+  NOTIFIER_APP_URL: z.url().default('http://localhost:5173'),
+  AUDIT_ADAPTER: adapter.default('log'),
+  AUDIT_URL: z.url().optional(),
+  AUDIT_API_KEY: z.string().min(1).optional(),
+  INTEGRATION_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
+  OUTBOX_POLL_SECONDS: z.coerce.number().int().min(0).default(15),
+  OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(8),
+  OVERDUE_SCAN_SECONDS: z.coerce.number().int().min(0).default(300),
+});
+
+export type AdapterKind = z.infer<typeof adapter>;
+
+export interface HttpTarget {
+  url: string;
+  apiKey: string;
+}
+
+export interface AppConfig {
+  nodeEnv: 'development' | 'test' | 'production';
+  isProduction: boolean;
+  port: number;
+  logLevel: string;
+  trustProxy: boolean;
+  swaggerEnabled: boolean;
+  databaseUrl: string;
+  session: {
+    strategy: 'redis' | 'jwt';
+    redisUrl?: string;
+    jwtKeys: { kid: string; secret: string }[];
+    jwtActiveKid?: string;
+    jwtMaxBytes?: number;
+  };
+  rateLimit: { ttlMs: number; max: number };
+  import: { maxBytes: number; maxRows: number; maxReportedErrors: number };
+  integrations: {
+    notifier: { adapter: AdapterKind; http?: HttpTarget; appUrl: string };
+    audit: { adapter: AdapterKind; http?: HttpTarget };
+    timeoutMs: number;
+    outboxPollMs: number;
+    outboxMaxAttempts: number;
+    overdueScanMs: number;
+  };
+}
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+function parseJwtKeys(raw: string | undefined): { kid: string; secret: string }[] {
+  return (raw ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const index = part.indexOf(':');
+      if (index <= 0)
+        throw new ConfigError('SESSION_JWT_KEYS debe tener el formato kid:secret[,kid:secret]');
+      return { kid: part.slice(0, index), secret: part.slice(index + 1) };
+    });
+}
+
+function httpTarget(
+  name: string,
+  adapterKind: AdapterKind,
+  url: string | undefined,
+  apiKey: string | undefined,
+): HttpTarget | undefined {
+  if (adapterKind !== 'http') return undefined;
+  if (!url || !apiKey)
+    throw new ConfigError(`${name}_ADAPTER=http requiere ${name}_URL y ${name}_API_KEY`);
+  return { url, apiKey };
+}
+
+/** Valida el entorno y devuelve la configuración tipada. Lanza `ConfigError` con todos los problemas. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(env)'}: ${i.message}`);
+    throw new ConfigError(`Configuración inválida:\n- ${issues.join('\n- ')}`);
+  }
+  const e = parsed.data;
+  if (e.SESSION_STRATEGY === 'redis' && !e.REDIS_URL) {
+    throw new ConfigError('SESSION_STRATEGY=redis requiere REDIS_URL');
+  }
+  const jwtKeys = parseJwtKeys(e.SESSION_JWT_KEYS);
+  if (e.SESSION_STRATEGY === 'jwt' && jwtKeys.length === 0) {
+    throw new ConfigError('SESSION_STRATEGY=jwt requiere SESSION_JWT_KEYS');
+  }
+  const isProduction = e.NODE_ENV === 'production';
+  const notifierHttp = httpTarget(
+    'NOTIFIER',
+    e.NOTIFIER_ADAPTER,
+    e.NOTIFIER_URL,
+    e.NOTIFIER_API_KEY,
+  );
+  const auditHttp = httpTarget('AUDIT', e.AUDIT_ADAPTER, e.AUDIT_URL, e.AUDIT_API_KEY);
+  return {
+    nodeEnv: e.NODE_ENV,
+    isProduction,
+    port: e.PORT,
+    logLevel: e.LOG_LEVEL,
+    trustProxy: e.TRUST_PROXY,
+    swaggerEnabled: e.SWAGGER_ENABLED ?? !isProduction,
+    databaseUrl: e.DATABASE_URL,
+    session: {
+      strategy: e.SESSION_STRATEGY,
+      ...(e.REDIS_URL ? { redisUrl: e.REDIS_URL } : {}),
+      jwtKeys,
+      ...(e.SESSION_JWT_ACTIVE_KID ? { jwtActiveKid: e.SESSION_JWT_ACTIVE_KID } : {}),
+      ...(e.SESSION_JWT_MAX_BYTES ? { jwtMaxBytes: e.SESSION_JWT_MAX_BYTES } : {}),
+    },
+    rateLimit: { ttlMs: e.RATE_LIMIT_TTL_SECONDS * 1000, max: e.RATE_LIMIT_MAX },
+    import: {
+      maxBytes: e.IMPORT_MAX_BYTES,
+      maxRows: e.IMPORT_MAX_ROWS,
+      maxReportedErrors: e.IMPORT_MAX_REPORTED_ERRORS,
+    },
+    integrations: {
+      notifier: {
+        adapter: e.NOTIFIER_ADAPTER,
+        ...(notifierHttp ? { http: notifierHttp } : {}),
+        appUrl: e.NOTIFIER_APP_URL.replace(/\/+$/, ''),
+      },
+      audit: { adapter: e.AUDIT_ADAPTER, ...(auditHttp ? { http: auditHttp } : {}) },
+      timeoutMs: e.INTEGRATION_TIMEOUT_MS,
+      outboxPollMs: e.OUTBOX_POLL_SECONDS * 1000,
+      outboxMaxAttempts: e.OUTBOX_MAX_ATTEMPTS,
+      overdueScanMs: e.OVERDUE_SCAN_SECONDS * 1000,
+    },
+  };
+}
