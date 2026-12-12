@@ -37,7 +37,8 @@ describe('autenticación, CSRF y permisos', () => {
     const res = await h.anonymous().get('/api/crm/v1/companies').expect(401);
     expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(res.headers['x-request-id']).toBeTruthy();
-    await h.anonymous().get('/api/crm/v1/health').expect(200);
+    const live = await h.anonymous().get('/api/crm/v1/health').expect(200);
+    expect(live.headers['x-service-version']).toBe('test');
     await h.anonymous().get('/api/crm/v1/health/ready').expect(200);
   });
 
