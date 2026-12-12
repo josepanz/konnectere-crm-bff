@@ -1,3 +1,15 @@
+## [1.1.3-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.2...v1.1.3-next.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** el deploy de GitLab fija la versión de la imagen ([36a95be](https://github.com/josepanz/konnectere-crm-bff/commit/36a95be356c9dffd8cd494fd5dec2c992396524f))
+
+## [1.1.3-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.2...v1.1.3-beta.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** el deploy de GitLab fija la versión de la imagen ([36a95be](https://github.com/josepanz/konnectere-crm-bff/commit/36a95be356c9dffd8cd494fd5dec2c992396524f))
+
 ## [1.1.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.1...v1.1.2) (2026-12-12)
 
 ### Bug Fixes
