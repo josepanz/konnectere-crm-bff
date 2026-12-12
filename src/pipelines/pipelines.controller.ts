@@ -15,6 +15,7 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
 import { expectedVersion } from '../common/optimistic.js';
+import { z } from 'zod';
 import { parseOrBadRequest } from '../common/zod.js';
 import {
   createPipelineSchema,
@@ -24,6 +25,8 @@ import {
   updateStageSchema,
 } from './pipeline.dto.js';
 import { PipelinesService } from './pipelines.service.js';
+
+const stageParams = z.object({ id: z.uuid(), stageId: z.uuid() });
 
 type Headers_ = Record<string, string | string[] | undefined>;
 
@@ -88,16 +91,15 @@ export class PipelinesController {
   @RequirePermissions('crm:pipelines.write')
   updateStage(
     @CurrentCtx() ctx: Ctx,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('stageId', ParseUUIDPipe) stageId: string,
+    @Param() params: unknown,
     @Headers() headers: Headers_,
     @Body() body: unknown,
   ) {
+    const ids = parseOrBadRequest(stageParams, params);
     const input = parseOrBadRequest(updateStageSchema, body);
     return this.pipelines.updateStage(
       ctx,
-      id,
-      stageId,
+      { pipelineId: ids.id, stageId: ids.stageId },
       expectedVersion(headers, input.version),
       input,
     );

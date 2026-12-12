@@ -160,11 +160,11 @@ export class PipelinesService {
 
   async updateStage(
     ctx: Ctx,
-    pipelineId: string,
-    stageId: string,
+    ids: { pipelineId: string; stageId: string },
     expected: number,
     input: UpdateStage,
   ): Promise<PipelineView> {
+    const { pipelineId, stageId } = ids;
     const { version: _version, ...data } = input;
     const result = await this.prisma.stage.updateMany({
       where: { id: stageId, pipelineId, version: expected, pipeline: { deletedAt: null } },
