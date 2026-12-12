@@ -1,0 +1,14 @@
+# pnpm 12: scripts de build permitidos y excepción de edad mínima para los paquetes propios.
+allowBuilds:
+  '@prisma/engines': true
+  '@scarf/scarf': false
+  '@swc/core': true
+  esbuild: true
+  prisma: true
+minimumReleaseAgeExclude:
+  - '@josepanz/*'
+  - eslint-scope@9.1.3
+  - eslint@10.17.0
+overrides:
+  # GHSA-7589-6fvf-x4pw: effect transitiva de prisma; se queda en 3.x por compatibilidad.
+  effect: '>=3.22.1 <4'

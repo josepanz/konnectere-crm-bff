@@ -1,0 +1,15 @@
+# konnectere:keep
+# Variables NO sensibles. Los secretos (DATABASE_URL, REDIS_URL, SESSION_JWT_KEYS, NOTIFIER_API_KEY,
+# AUDIT_API_KEY) van en el Secret `konnectere-crm-bff-secrets` (ver secret.example.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: konnectere-crm-bff
+data:
+  LOG_LEVEL: info
+  TRUST_PROXY: 'true'
+  COOKIE_SECURE: 'true'
+  SWAGGER_ENABLED: 'false'
+  SESSION_STRATEGY: redis
+  NOTIFIER_ADAPTER: log
+  AUDIT_ADAPTER: log
