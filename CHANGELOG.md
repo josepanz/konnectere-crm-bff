@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.0.1...v1.1.0) (2026-12-12)
+
+### Features
+
+* X-Service-Version con serviceVersionMiddleware del bff-kit ([2f646d8](https://github.com/josepanz/konnectere-crm-bff/commit/2f646d8f90315813e263eea7bb240d765acc4125))
+
 ## [1.1.0-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.0.1...v1.1.0-next.1) (2026-12-12)
 
 ### Features
