@@ -1,0 +1,15 @@
+# Extensiones propias de konnectere-crm-bff (include local de .gitlab-ci.yml; sync-templates no lo sobrescribe).
+# Los tests e2e corren contra Postgres real (test/support/global-setup.ts crea la base y aplica migraciones), igual que el
+# `services: postgres` de .github/workflows/ci.yml.
+.konnectere-extensions:
+  variables: {}
+
+test:
+  services:
+    - name: postgres:18
+      alias: postgres
+  variables:
+    POSTGRES_USER: konnectere
+    POSTGRES_PASSWORD: ci-only-password
+    POSTGRES_DB: postgres
+    TEST_DATABASE_URL: postgresql://konnectere:ci-only-password@postgres:5432/konnectere_crm_test

@@ -1,3 +1,16 @@
+## [1.3.0-beta.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.0-beta.1...v1.3.0-beta.2) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** el job test de GitLab levanta Postgres (extensions.yml) y se alinea con la plantilla ([6f0a872](https://github.com/josepanz/konnectere-crm-bff/commit/6f0a8729fb49a401b0b1cb974c8e020d6b002a42))
+* **ci:** plantilla de GitLab con HUSKY=0, alpine/k8s y secret npm en docker build ([c473cbd](https://github.com/josepanz/konnectere-crm-bff/commit/c473cbd8fb50ad8e074c902b05324115d8e78c5b))
+
+## [1.3.0-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.2.0...v1.3.0-beta.1) (2026-12-12)
+
+### Features
+
+* **docker:** imagen mínima con targets runtime y migrate, migraciones como Job (ADR 0013) ([39ef4fb](https://github.com/josepanz/konnectere-crm-bff/commit/39ef4fb4b3528bc513cbe3854e579ddeac3de18f))
+
 ## [1.2.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.3...v1.2.0) (2026-12-12)
 
 ### Features
