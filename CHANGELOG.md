@@ -1,3 +1,15 @@
+## [1.1.2-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.1...v1.1.2-next.1) (2026-12-12)
+
+### Bug Fixes
+
+* **deploy:** fija la imagen por nombre completo para que el override de versión aplique ([26737d8](https://github.com/josepanz/konnectere-crm-bff/commit/26737d8902008b827f29f6103b19daa1bdb4a062))
+
+## [1.1.2-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.1...v1.1.2-beta.1) (2026-12-12)
+
+### Bug Fixes
+
+* **deploy:** fija la imagen por nombre completo para que el override de versión aplique ([26737d8](https://github.com/josepanz/konnectere-crm-bff/commit/26737d8902008b827f29f6103b19daa1bdb4a062))
+
 ## [1.1.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.0...v1.1.1) (2026-12-12)
 
 ### Bug Fixes
