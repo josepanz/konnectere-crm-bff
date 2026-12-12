@@ -22,6 +22,24 @@ export type ActivityView = Prisma.ActivityGetPayload<{ include: typeof activityI
 
 const SORTS = { createdAt: 'date', updatedAt: 'date', dueAt: 'date', subject: 'string' } as const;
 
+/** Rango de vencimiento. Ordenar por vencimiento deja fuera las actividades sin fecha (el campo de orden no puede ser nulo). */
+function dueFilter(
+  query: Pick<ActivityQuery, 'overdue' | 'dueFrom' | 'dueTo'>,
+  sortField: string,
+): Prisma.DateTimeNullableFilter {
+  return {
+    ...(query.overdue ? { lt: new Date() } : {}),
+    ...(query.dueFrom ? { gte: query.dueFrom } : {}),
+    ...(query.dueTo ? { lte: query.dueTo } : {}),
+    ...(sortField === 'dueAt' ? { not: null } : {}),
+  };
+}
+
+function completionFilter(completed: boolean | undefined): Prisma.ActivityWhereInput {
+  if (completed === undefined) return {};
+  return completed ? { completedAt: { not: null } } : { completedAt: null };
+}
+
 @Injectable()
 export class ActivitiesService {
   constructor(
@@ -31,14 +49,7 @@ export class ActivitiesService {
 
   list(query: ActivityQuery): Promise<Page<ActivityView>> {
     const sort = parseSort(query.sort, SORTS, { field: 'createdAt', dir: 'desc' });
-    const now = new Date();
-    const dueAt: Prisma.DateTimeNullableFilter = {
-      ...(query.overdue ? { lt: now } : {}),
-      ...(query.dueFrom ? { gte: query.dueFrom } : {}),
-      ...(query.dueTo ? { lte: query.dueTo } : {}),
-      // Ordenar por vencimiento deja fuera las actividades sin fecha (el campo de orden no puede ser nulo).
-      ...(sort.field === 'dueAt' ? { not: null } : {}),
-    };
+    const dueAt = dueFilter(query, sort.field);
     const filters: Prisma.ActivityWhereInput = {
       deletedAt: null,
       ...(query.type ? { type: query.type } : {}),
@@ -47,11 +58,7 @@ export class ActivitiesService {
       ...(query.contactId ? { contactId: query.contactId } : {}),
       ...(query.dealId ? { dealId: query.dealId } : {}),
       ...(query.system === false ? { system: false } : {}),
-      ...(query.completed === undefined
-        ? {}
-        : query.completed
-          ? { completedAt: { not: null } }
-          : { completedAt: null }),
+      ...completionFilter(query.completed),
       ...(query.overdue ? { completedAt: null } : {}),
       ...(Object.keys(dueAt).length > 0 ? { dueAt } : {}),
       ...(query.q ? { subject: { contains: query.q, mode: 'insensitive' } } : {}),

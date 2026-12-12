@@ -58,6 +58,46 @@ function byteLimit(max: number): Transform {
   });
 }
 
+type ImportRow = ReturnType<typeof importRowSchema.parse>;
+
+interface ExistingContact {
+  name: string;
+  phone: string | null;
+  jobTitle: string | null;
+  companyId: string | null;
+  deletedAt: Date | null;
+  tags: { id: string }[];
+}
+
+/** Las etiquetas del archivo vacías no cambian nada; si vienen, deben coincidir como conjunto. */
+function sameTags(existing: { id: string }[], tagIds: string[]): boolean {
+  return (
+    tagIds.length === 0 ||
+    (tagIds.length === existing.length && tagIds.every((id) => existing.some((t) => t.id === id)))
+  );
+}
+
+/** Un campo ausente en el archivo no pisa el valor existente: sólo cuenta si viene informado. */
+function matchesOptional<T>(incoming: T | undefined, current: T): boolean {
+  return incoming === undefined || incoming === current;
+}
+
+function isUnchanged(
+  existing: ExistingContact,
+  row: ImportRow,
+  companyId: string | null,
+  tagIds: string[],
+): boolean {
+  return (
+    existing.deletedAt === null &&
+    existing.name === row.name &&
+    matchesOptional(row.phone, existing.phone) &&
+    matchesOptional(row.jobTitle, existing.jobTitle) &&
+    (!row.company || existing.companyId === companyId) &&
+    sameTags(existing.tags, tagIds)
+  );
+}
+
 @Injectable()
 export class ContactImportService {
   constructor(
@@ -154,7 +194,7 @@ export class ContactImportService {
 
   private async upsertRow(
     ctx: Ctx,
-    row: ReturnType<typeof importRowSchema.parse>,
+    row: ImportRow,
     companies: Map<string, string>,
     tags: Map<string, string>,
   ): Promise<'created' | 'updated' | 'unchanged'> {
@@ -180,17 +220,7 @@ export class ContactImportService {
       });
       return 'created';
     }
-    const sameTags =
-      tagIds.length === 0 ||
-      (tagIds.length === existing.tags.length &&
-        tagIds.every((id) => existing.tags.some((t) => t.id === id)));
-    const unchanged =
-      existing.deletedAt === null &&
-      existing.name === row.name &&
-      (row.phone === undefined || existing.phone === row.phone) &&
-      (row.jobTitle === undefined || existing.jobTitle === row.jobTitle) &&
-      (!row.company || existing.companyId === companyId) &&
-      sameTags;
+    const unchanged = isUnchanged(existing, row, companyId, tagIds);
     if (unchanged) return 'unchanged';
     await this.prisma.contact.update({
       where: { id: existing.id },
