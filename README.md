@@ -109,7 +109,9 @@ Nunca rompen la operación de negocio. Con `http`, cada evento se guarda en la t
 si falla (red, timeout, 5xx, 408/429) queda `PENDING` con backoff exponencial (30 s x 2^n, tope 1 h) y un worker lo reintenta
 (`OUTBOX_POLL_SECONDS`) bajo `pg_try_advisory_xact_lock`, de modo que sólo una réplica procesa. Un 4xx de contrato o superar
 `OUTBOX_MAX_ATTEMPTS` lo deja `DEAD`. Cada entrega lleva `X-Api-Key`, `Idempotency-Key` (determinística en notificaciones),
-`X-Source-Service: crm` y `X-Request-Id`. Cuerpo de auditoría: `{ actor:{userId,provider}, action, resource:{type,id}, module:'crm', outcome, metadata?, requestId, occurredAt }`.
+`X-Source-Service: crm` y `X-Request-Id`. Las claves de dev (DEV-ONLY) de `NOTIFIER_API_KEY` y `AUDIT_API_KEY` están en `.env.template`; sus hashes SHA-256 (id `crm`) en `SERVICE_API_KEYS` de los `.env.template` de konnectere-content y konnectere-admin-bff.
+
+Smoke contra los servicios reales (2026-12-12, content y admin-bff levantados con su `.env.template`): crear un deal asignado a otro usuario genera la notificación `inbox` en content (visible en el ledger con `reference`) y un `audit_event` `crm.deal.create` (source `crm`) en admin-bff; con content caído la operación responde 201 (~0,7 s) y el evento queda `PENDING` (`attempts=1`), y al volver content el worker lo entrega y pasa a `SENT` (`attempts=2`). Una clave inválida da 401 y el evento queda `DEAD`. Cuerpo de auditoría: `{ actor:{userId,provider}, action, resource:{type,id}, module:'crm', outcome, metadata?, requestId, occurredAt }`.
 
 ## Variables de entorno
 

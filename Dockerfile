@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# konnectere:keep
-# Plantilla Konnectere: BFF NestJS. MODULE_ID = id del módulo.
+# Plantilla Konnectere: BFF NestJS. Reemplazar <mod> por el id del módulo (auth, admin, crm).
 ARG NODE_VERSION=24
 ARG PNPM_VERSION=12.29.0
 ARG MODULE_ID=crm
@@ -32,6 +31,10 @@ RUN --mount=type=secret,id=npm_token \
     pnpm install --frozen-lockfile --offline \
     && (test ! -f prisma/schema.prisma || pnpm exec prisma generate) \
     && pnpm build
+# Archivos opcionales del runtime (Prisma). Se juntan en /app/.runtime sólo si existen, así el COPY final
+# no falla en BFFs sin Prisma y no hay que descomentar nada.
+RUN mkdir -p /app/.runtime \
+    && for f in prisma prisma.config.ts; do [ ! -e "$f" ] || cp -R "$f" /app/.runtime/; done
 
 # --- prune: sólo dependencias de producción ---
 FROM build AS prod-deps
@@ -46,9 +49,8 @@ WORKDIR /app
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/package.json ./package.json
-# Prisma: migraciones y config (el CLI es dependencia de producción para `prisma migrate deploy` en el initContainer)
-COPY --from=build --chown=node:node /app/prisma ./prisma
-COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
+# prisma/ y prisma.config.ts (si existen; el CLI de Prisma es dependencia de producción para `migrate deploy`).
+COPY --from=build --chown=node:node /app/.runtime/ ./
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \
