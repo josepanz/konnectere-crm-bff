@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { stripTrailingSlashes } from '../common/strip-slashes.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
@@ -159,7 +160,7 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
       notifier: {
         adapter: e.NOTIFIER_ADAPTER,
         ...(notifierHttp ? { http: notifierHttp } : {}),
-        appUrl: e.NOTIFIER_APP_URL.replace(/\/+$/, ''),
+        appUrl: stripTrailingSlashes(e.NOTIFIER_APP_URL),
       },
       audit: { adapter: e.AUDIT_ADAPTER, ...(auditHttp ? { http: auditHttp } : {}) },
       timeoutMs: e.INTEGRATION_TIMEOUT_MS,
