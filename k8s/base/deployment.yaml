@@ -21,7 +21,7 @@ spec:
       labels:
         app.kubernetes.io/name: konnectere-crm-bff
     spec:
-      serviceAccountName: app
+      serviceAccountName: konnectere-crm-bff
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
       securityContext:
