@@ -1,3 +1,15 @@
+## [1.1.1-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.0...v1.1.1-next.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** actions a su último major (platform 1.3.3) ([e2e2335](https://github.com/josepanz/konnectere-crm-bff/commit/e2e2335836fec135c6240cd31972c001b9e8ba34))
+
+## [1.1.1-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.1.0...v1.1.1-beta.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** actions a su último major (platform 1.3.3) ([e2e2335](https://github.com/josepanz/konnectere-crm-bff/commit/e2e2335836fec135c6240cd31972c001b9e8ba34))
+
 ## [1.1.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.0.1...v1.1.0) (2026-12-12)
 
 ### Features
