@@ -1,3 +1,9 @@
+## [1.3.0-beta.4](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.0-beta.3...v1.3.0-beta.4) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** el deploy espera el Deployment en vez de rollout status -k ([dc5144d](https://github.com/josepanz/konnectere-crm-bff/commit/dc5144db4cb2b6b59d95919f296a4d0aceebb9d1))
+
 ## [1.3.0-beta.3](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.0-beta.2...v1.3.0-beta.3) (2026-12-12)
 
 ### Bug Fixes
