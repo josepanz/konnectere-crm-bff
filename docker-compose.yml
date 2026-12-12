@@ -6,7 +6,19 @@
 name: konnectere-crm-bff
 
 services:
+  crm-bff-migrate:
+    build:
+      context: .
+      target: migrate
+      secrets: [npm_token]
+    image: konnectere-crm-bff-migrate:local
+    environment:
+      DATABASE_URL: postgresql://konnectere:dev-only-postgres-password@host.docker.internal:5432/konnectere_crm
+
   crm-bff:
+    depends_on:
+      crm-bff-migrate:
+        condition: service_completed_successfully
     build:
       context: .
       secrets: [npm_token]
@@ -20,8 +32,6 @@ services:
       REDIS_URL: redis://host.docker.internal:6379
       NOTIFIER_ADAPTER: log
       AUDIT_ADAPTER: log
-    # Migraciones al arrancar (idempotente) y luego la app.
-    command: ['sh', '-c', 'node_modules/.bin/prisma migrate deploy && node dist/main.js']
 
 secrets:
   npm_token:

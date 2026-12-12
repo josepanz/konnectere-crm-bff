@@ -18,6 +18,7 @@ variables:
   PNPM_HOME: /root/.local/share/pnpm
   NPM_CONFIG_STORE_DIR: .pnpm-store
   GIT_DEPTH: '0'
+  HUSKY: '0' # `prepare: husky` falla en la imagen alpine (sin git) y no aplica en CI
 
 # Sin pipelines duplicados: una rama con MR abierto sólo corre el pipeline del MR.
 workflow:
@@ -55,6 +56,7 @@ gitleaks:
   stage: security
   image: { name: 'ghcr.io/gitleaks/gitleaks:v8.30.1', entrypoint: [''] }
   before_script: []
+  cache: []
   script:
     - |
       # Historial completo en pipelines de rama; sólo el rango del MR en pipelines de merge request.
@@ -72,6 +74,7 @@ trivy:fs:
   stage: security
   image: { name: 'ghcr.io/aquasecurity/trivy:0.77.0', entrypoint: [''] }
   before_script: []
+  cache: [] # sin caché: no debe escanear .pnpm-store
   script:
     - trivy fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
 
@@ -111,10 +114,14 @@ test:
 build:
   extends: .setup
   stage: build
-  script: [pnpm build]
+  script:
+    - pnpm build
+    # Presupuesto de bundle (opcional, como en GitHub): se activa al agregar bundle-budget.json y scripts/check-bundle-size.mjs.
+    - '[ ! -f bundle-budget.json ] || [ ! -f scripts/check-bundle-size.mjs ] || node scripts/check-bundle-size.mjs'
   artifacts:
     expire_in: 1 day
-    paths: [dist/]
+    paths:
+      - dist/
 
 release:
   extends: .setup
@@ -158,9 +165,21 @@ docker:
         *) CHANNEL=beta ;;
       esac
     - |
+      # El Dockerfile instala paquetes privados de @josepanz: el token llega como secret de BuildKit (id npm_token).
+      SECRET_ARGS=""
+      [ -z "${NODE_AUTH_TOKEN:-}" ] || SECRET_ARGS="--secret id=npm_token,env=NODE_AUTH_TOKEN"
       TARGET_ARGS=""
-      docker build $TARGET_ARGS -t "$IMAGE:$VERSION" -t "$IMAGE:$CHANNEL" .
+      TARGET_ARGS="--target runtime"
+      # shellcheck disable=SC2086
+      docker build $SECRET_ARGS $TARGET_ARGS -t "$IMAGE:$VERSION" -t "$IMAGE:$CHANNEL" .
     - docker push --all-tags "$IMAGE"
+    # Imagen de migraciones de Prisma (target `migrate`, ADR 0013): mismos tags, nombre `$IMAGE-migrate`.
+    - |
+      SECRET_ARGS=""
+      [ -z "${NODE_AUTH_TOKEN:-}" ] || SECRET_ARGS="--secret id=npm_token,env=NODE_AUTH_TOKEN"
+      # shellcheck disable=SC2086
+      docker build $SECRET_ARGS --target migrate -t "$IMAGE-migrate:$VERSION" -t "$IMAGE-migrate:$CHANNEL" .
+    - docker push --all-tags "$IMAGE-migrate"
   rules:
     - if: $CI_COMMIT_BRANCH =~ /^(master|qa|develop)$/ && $DOCKER_BUILD == "true"
   needs: [release]
@@ -175,6 +194,7 @@ trivy:image:
     TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
   script:
     - trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE:$VERSION"
+    - trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$CI_REGISTRY_IMAGE-migrate:$VERSION"
   rules:
     - if: $CI_COMMIT_BRANCH =~ /^(master|qa|develop)$/ && $DOCKER_BUILD == "true"
   needs: [release, docker]
@@ -183,12 +203,12 @@ trivy:image:
   stage: deploy
   interruptible: false
   resource_group: deploy-$OVERLAY
-  image: { name: bitnami/kubectl:1.33, entrypoint: [''] }
+  image: { name: 'alpine/k8s:1.33.5', entrypoint: [''] } # kubectl + kustomize (bitnami/kubectl ya no publica tags de versión)
   script:
-    - if [ -z "$KUBE_CONFIG_B64" ]; then echo "KUBE_CONFIG_B64 no configurado: se omite el despliegue."; exit 0; fi
-    - mkdir -p ~/.kube && echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
     - |
       set -eu
+      if [ -z "${KUBE_CONFIG_B64:-}" ]; then echo "KUBE_CONFIG_B64 no configurado: se omite el despliegue."; exit 0; fi
+      mkdir -p ~/.kube && echo "$KUBE_CONFIG_B64" | base64 -d > ~/.kube/config
       # Misma versión que etiqueta el job `docker`: viene del dotenv del job `release` (el checkout de este job es
       # anterior al commit de release y su package.json tiene la versión vieja).
       [ -n "${VERSION:-}" ] || { echo "Falta VERSION (dotenv del job release)"; exit 1; }
@@ -211,8 +231,21 @@ trivy:image:
         echo "  - name: $BASE_IMAGE"
         echo "    newName: $CI_REGISTRY_IMAGE"
         echo "    newTag: \"$VERSION\""
+        echo "  - name: $BASE_IMAGE-migrate"
+        echo "    newName: $CI_REGISTRY_IMAGE-migrate"
+        echo "    newTag: \"$VERSION\""
       } > "$WRAP/kustomization.yaml"
       kubectl kustomize "$WRAP" > /dev/null
+      # Migraciones (ADR 0013): el Job se borra y se recrea (spec.template es inmutable), se espera a que termine y sólo
+      # entonces se aplica el resto. Si el Job falla, falla el despliegue y el Deployment no se toca.
+      JOB="$NAME-migrate"
+      kubectl -n "$NAMESPACE" delete job "$JOB" --ignore-not-found --wait=true
+      kubectl apply -k "$WRAP" -l app.kubernetes.io/component=migrate
+      if ! kubectl -n "$NAMESPACE" wait --for=condition=complete --timeout=330s "job/$JOB"; then
+        echo "La migración no terminó correctamente"
+        kubectl -n "$NAMESPACE" logs "job/$JOB" --tail=100 || true
+        exit 1
+      fi
       kubectl apply -k "$WRAP"
       kubectl -n "$NAMESPACE" rollout status "deployment/$NAME" --timeout=180s
 
