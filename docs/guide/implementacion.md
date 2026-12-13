@@ -10,15 +10,15 @@ Referencias: [ADR 0013](https://github.com/josepanz/konnectere-platform/blob/dev
 
 ## 1. Requisitos
 
-| Herramienta | Versión | Para qué |
-|---|---|---|
-| Node.js | `>= 24` | Runtime. |
-| pnpm | `12.29.0` | **Único gestor de paquetes.** |
-| Docker Desktop | reciente | Stack local (opcional para `pnpm dev`). |
-| GitHub CLI (`gh`) | autenticado | Token `read:packages` para `@josepanz/*`. |
-| `konnectere-auth-bff` | corriendo | Emite las sesiones que este BFF lee. |
-| `konnectere-content` y `konnectere-admin-bff` | opcionales | Destinos de notificaciones y auditoría si los adaptadores son `http`. Con `log` o `none` no son necesarios. |
-| PostgreSQL con `pg_trgm` | — | La migración la crea (`CREATE EXTENSION IF NOT EXISTS pg_trgm`). El rol debe poder crear extensiones. |
+| Herramienta                                   | Versión     | Para qué                                                                                                    |
+| --------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| Node.js                                       | `>= 24`     | Runtime.                                                                                                    |
+| pnpm                                          | `12.29.0`   | **Único gestor de paquetes.**                                                                               |
+| Docker Desktop                                | reciente    | Stack local (opcional para `pnpm dev`).                                                                     |
+| GitHub CLI (`gh`)                             | autenticado | Token `read:packages` para `@josepanz/*`.                                                                   |
+| `konnectere-auth-bff`                         | corriendo   | Emite las sesiones que este BFF lee.                                                                        |
+| `konnectere-content` y `konnectere-admin-bff` | opcionales  | Destinos de notificaciones y auditoría si los adaptadores son `http`. Con `log` o `none` no son necesarios. |
+| PostgreSQL con `pg_trgm`                      | —           | La migración la crea (`CREATE EXTENSION IF NOT EXISTS pg_trgm`). El rol debe poder crear extensiones.       |
 
 ---
 
@@ -131,10 +131,10 @@ El pipeline (`deploy.yml`) hace este orden. Un `apply -k` suelto aplica Job y De
 
 El CRM es **consumidor** M2M: no expone `/internal/*`. Habla con dos servicios, cada uno con su clave:
 
-| Destino | Adaptador | Variables del CRM | Qué recibe |
-|---|---|---|---|
-| `konnectere-content` | `NOTIFIER_ADAPTER=http` | `NOTIFIER_URL`, `NOTIFIER_API_KEY` | `POST /internal/messages` canal `inbox`, con `Idempotency-Key` determinística. |
-| `konnectere-admin-bff` | `AUDIT_ADAPTER=http` | `AUDIT_URL`, `AUDIT_API_KEY` | `POST /internal/audit-events` con `Idempotency-Key`. |
+| Destino                | Adaptador               | Variables del CRM                  | Qué recibe                                                                     |
+| ---------------------- | ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
+| `konnectere-content`   | `NOTIFIER_ADAPTER=http` | `NOTIFIER_URL`, `NOTIFIER_API_KEY` | `POST /internal/messages` canal `inbox`, con `Idempotency-Key` determinística. |
+| `konnectere-admin-bff` | `AUDIT_ADAPTER=http`    | `AUDIT_URL`, `AUDIT_API_KEY`       | `POST /internal/audit-events` con `Idempotency-Key`.                           |
 
 Pasos para conectar un destino nuevo:
 
@@ -150,13 +150,18 @@ Pasos para conectar un destino nuevo:
 Cliente de ejemplo del adaptador (TypeScript, sin dependencias):
 
 ```ts
-export async function postInternal(url: string, apiKey: string, key: string, body: unknown): Promise<Response> {
+export async function postInternal(
+  url: string,
+  apiKey: string,
+  key: string,
+  body: unknown,
+): Promise<Response> {
   return fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       'x-api-key': apiKey,
-      'idempotency-key': key,       // 8-128 caracteres: letras, números, . _ : -
+      'idempotency-key': key, // 8-128 caracteres: letras, números, . _ : -
       'x-source-service': 'crm',
     },
     body: JSON.stringify(body),
@@ -217,7 +222,8 @@ export class TagsService {
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         if (error.code === 'P2025') throw new NotFoundException('Etiqueta no encontrada');
-        if (error.code === 'P2002') throw new ConflictException('Ya existe una etiqueta con ese nombre');
+        if (error.code === 'P2002')
+          throw new ConflictException('Ya existe una etiqueta con ese nombre');
       }
       throw error;
     }
