@@ -1,3 +1,21 @@
+## [1.3.4-beta.3](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.4-beta.2...v1.3.4-beta.3) (2026-12-13)
+
+### Bug Fixes
+
+* **deps:** toma bff-kit y contracts 1.8.0 de platform ([26dd1e7](https://github.com/josepanz/konnectere-crm-bff/commit/26dd1e7ab54c4d13a00c73d7680de1550b4fb7b8))
+
+## [1.3.4-beta.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.4-beta.1...v1.3.4-beta.2) (2026-12-13)
+
+### Bug Fixes
+
+* **k8s:** configuracion de produccion explicita (notifier, purgas y claves M2M) ([ecd9721](https://github.com/josepanz/konnectere-crm-bff/commit/ecd9721837ae12a3980b305b7a43279d9ff05751))
+
+## [1.3.4-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.3...v1.3.4-beta.1) (2026-12-13)
+
+### Bug Fixes
+
+* DELETE exige If-Match, GET /tags paginable, purga y reintento 404 del outbox ([4e176b6](https://github.com/josepanz/konnectere-crm-bff/commit/4e176b61568aca125d7e82b321bd22e0341aa107))
+
 ## [1.3.3](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.2...v1.3.3) (2026-12-13)
 
 ### Bug Fixes

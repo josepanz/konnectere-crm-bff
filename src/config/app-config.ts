@@ -41,6 +41,9 @@ const envSchema = z.object({
   INTEGRATION_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   OUTBOX_POLL_SECONDS: z.coerce.number().int().min(0).default(15),
   OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(8),
+  OUTBOX_PURGE_SECONDS: z.coerce.number().int().min(0).default(3600),
+  OUTBOX_SENT_RETENTION_DAYS: z.coerce.number().int().min(0).default(7),
+  OUTBOX_DEAD_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
   OVERDUE_SCAN_SECONDS: z.coerce.number().int().min(0).default(300),
 });
 
@@ -73,6 +76,10 @@ export interface AppConfig {
     audit: { adapter: AdapterKind; http?: HttpTarget };
     timeoutMs: number;
     outboxPollMs: number;
+    outboxPurgeMs: number;
+    /** Días que se conservan las filas SENT / DEAD (0 = no purgar ese estado). */
+    outboxSentRetentionDays: number;
+    outboxDeadRetentionDays: number;
     outboxMaxAttempts: number;
     overdueScanMs: number;
   };
@@ -166,6 +173,9 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
       timeoutMs: e.INTEGRATION_TIMEOUT_MS,
       outboxPollMs: e.OUTBOX_POLL_SECONDS * 1000,
       outboxMaxAttempts: e.OUTBOX_MAX_ATTEMPTS,
+      outboxPurgeMs: e.OUTBOX_PURGE_SECONDS * 1000,
+      outboxSentRetentionDays: e.OUTBOX_SENT_RETENTION_DAYS,
+      outboxDeadRetentionDays: e.OUTBOX_DEAD_RETENTION_DAYS,
       overdueScanMs: e.OVERDUE_SCAN_SECONDS * 1000,
     },
   };

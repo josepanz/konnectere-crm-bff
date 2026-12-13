@@ -13,6 +13,8 @@ que muestra cómo construir un módulo de negocio (ERP/CRM) sobre la plataforma;
 > (cookie `knx_sid` + CSRF), per-handler permissions, optimistic concurrency (`If-Match`/`version` -> 409), cursor
 > pagination, streaming CSV import/export, optional notifier/audit integrations behind ports with an outbox.
 
+> **Guía técnica completa** (endpoints, configuración, implementación, diagramas y troubleshooting): [`docs/guide/README.md`](./docs/guide/README.md).
+
 ## Arquitectura
 
 ```mermaid
@@ -78,7 +80,7 @@ Todas las entidades editables: `id` uuidv7 (Postgres 18 `uuidv7()`), `createdBy/
   (`pg_trgm`). Se eligió sobre `tsvector` porque el caso es búsqueda por prefijo/subcadena en nombres, emails y títulos,
   que `tsvector` (stemming por idioma) resuelve peor, y evita columnas generadas y un diccionario por idioma.
 - **Concurrencia optimista**: `PATCH` exige `If-Match: "<version>"` o `version` en el cuerpo; `409` si cambió, `428` si falta,
-  `400` si ambos difieren. `DELETE` acepta `If-Match` opcional. Cada escritura incrementa `version`.
+  `400` si ambos difieren. `DELETE` de contactos, empresas, deals y actividades también exige la versión (`If-Match`; `428` si falta, `409` si cambió); los de pipelines/etapas/etiquetas no la necesitan. Cada escritura incrementa `version`.
 - **Mover deal** (`PATCH /deals/:id/stage` `{ stageId, version, probability? }`): en una transacción actualiza etapa,
   probabilidad (por defecto la de la etapa) y `closedAt` (etapas ganado/perdido), y crea una `Activity` automática
   (`system: true`, tipo `NOTE`, "Etapa: A -> B").
