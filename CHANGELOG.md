@@ -1,3 +1,9 @@
+## [1.3.3-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.2...v1.3.3-beta.1) (2026-12-12)
+
+### Bug Fixes
+
+* **k8s:** la NetworkPolicy permite el trafico entre servicios del ecosistema ([764b507](https://github.com/josepanz/konnectere-crm-bff/commit/764b5071135d0af333a58b448eb599386cb46f3a))
+
 ## [1.3.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.1...v1.3.2) (2026-12-12)
 
 ### Bug Fixes
