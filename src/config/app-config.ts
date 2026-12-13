@@ -1,3 +1,4 @@
+import { parseServiceApiKeys } from '@konnectere/bff-kit';
 import { z } from 'zod';
 import { stripTrailingSlashes } from '../common/strip-slashes.js';
 
@@ -19,6 +20,9 @@ const envSchema = z.object({
   SESSION_JWT_KEYS: z.string().optional(),
   SESSION_JWT_ACTIVE_KID: z.string().optional(),
   SESSION_JWT_MAX_BYTES: z.coerce.number().int().positive().optional(),
+
+  /** API interna M2M (`id:sha256hex[,..]`): hoy solo `/internal/data-audit/*`, que consume admin-bff. */
+  SERVICE_API_KEYS: z.string().optional(),
 
   RATE_LIMIT_TTL_SECONDS: z.coerce.number().int().positive().default(60),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(600),
@@ -69,6 +73,7 @@ export interface AppConfig {
     jwtActiveKid?: string;
     jwtMaxBytes?: number;
   };
+  serviceKeys: ReadonlyMap<string, string>;
   rateLimit: { ttlMs: number; max: number };
   import: { maxBytes: number; maxRows: number; maxReportedErrors: number };
   integrations: {
@@ -103,6 +108,14 @@ function parseJwtKeys(raw: string | undefined): { kid: string; secret: string }[
         throw new ConfigError('SESSION_JWT_KEYS debe tener el formato kid:secret[,kid:secret]');
       return { kid: part.slice(0, index), secret: part.slice(index + 1) };
     });
+}
+
+function parseKeys(raw: string | undefined): ReadonlyMap<string, string> {
+  try {
+    return parseServiceApiKeys(raw);
+  } catch (error) {
+    throw new ConfigError(error instanceof Error ? error.message : 'SERVICE_API_KEYS inválida');
+  }
 }
 
 function httpTarget(
@@ -157,6 +170,7 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
       ...(e.SESSION_JWT_ACTIVE_KID ? { jwtActiveKid: e.SESSION_JWT_ACTIVE_KID } : {}),
       ...(e.SESSION_JWT_MAX_BYTES ? { jwtMaxBytes: e.SESSION_JWT_MAX_BYTES } : {}),
     },
+    serviceKeys: parseKeys(e.SERVICE_API_KEYS),
     rateLimit: { ttlMs: e.RATE_LIMIT_TTL_SECONDS * 1000, max: e.RATE_LIMIT_MAX },
     import: {
       maxBytes: e.IMPORT_MAX_BYTES,

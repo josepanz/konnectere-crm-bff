@@ -1173,3 +1173,17 @@ HTTP/1.1 204 No Content
 | 422    | Referencia inexistente (empresa, contacto, deal, etiqueta, etapa de otro pipeline) o `stageIds` incompleto.                      |
 | 428    | Falta la versión esperada en una edición.                                                                                        |
 | 429    | Rate limit (`RATE_LIMIT_MAX` por ventana por IP; valor por defecto 600/60 s).                                                    |
+
+---
+
+## Auditoría de datos (montada por `@konnectere/bff-kit`)
+
+Solo con `DATA_AUDIT_ENABLED=true`. Son M2M (header `X-Api-Key` contra `SERVICE_API_KEYS`; sin sesión ni CSRF); los consume admin-bff. No están en el conteo de 41.
+
+| Método y ruta                                                    | Descripción                                                                                                                                                               |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/crm/v1/internal/data-audit`                            | Cambios de `data_audit_log`, más recientes primero. Query: `table`, `recordId`, `actor`, `traceId`, `from`, `to`, `before`, `limit` (máx. 500). `{ items, nextBefore? }`. |
+| `GET /api/crm/v1/internal/data-audit/records/:table/:id/history` | Historial de un registro con el diff campo a campo.                                                                                                                       |
+| `POST /api/crm/v1/internal/data-audit/verify`                    | Body opcional `{ table, recordId, fromSeq }`; verifica cadenas y filas vivas. `{ ok, checked, failure?, brokenAtSeq? }`.                                                  |
+
+Errores: `401` (clave ausente o inválida), `400` (parámetro inválido). Las mutaciones del CRM aceptan además `X-Change-Reason` (o `reason` en el cuerpo) para dejar el motivo del cambio.
