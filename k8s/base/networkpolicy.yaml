@@ -1,3 +1,4 @@
+# konnectere:keep
 # Ingress desde el ingress controller y desde pods del ecosistema (part-of: konnectere);
 # egress a DNS, Redis/Postgres/Keycloak, HTTPS y a pods del ecosistema.
 apiVersion: networking.k8s.io/v1
@@ -40,6 +41,13 @@ spec:
         - { port: 8080, protocol: TCP }
         - { port: 8443, protocol: TCP }
         - { port: 443, protocol: TCP }
+    # Auditoría: relay de cambios (/internal/data-changes) y eventos (/internal/audit-events) hacia admin-bff.
+    - to:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/name, operator: In, values: [konnectere-admin-bff] }
+      ports:
+        - { port: 3000, protocol: TCP }
     # M2M hacia otros servicios del ecosistema
     - to:
         # matchExpressions (no matchLabels): kustomize `labels.includeSelectors` agrega el label `name` del repo a todo
