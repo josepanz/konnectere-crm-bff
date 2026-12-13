@@ -29,8 +29,9 @@ export class IntegrationsScheduler implements OnApplicationBootstrap, OnApplicat
   ) {}
 
   onApplicationBootstrap(): void {
-    const { outboxPollMs, overdueScanMs } = this.config.integrations;
+    const { outboxPollMs, outboxPurgeMs, overdueScanMs } = this.config.integrations;
     if (outboxPollMs > 0) this.every(outboxPollMs, () => this.service.processOutbox());
+    if (outboxPurgeMs > 0) this.every(outboxPurgeMs, () => this.service.purgeOutbox());
     if (overdueScanMs > 0) this.every(overdueScanMs, () => this.service.scanOverdue());
   }
 

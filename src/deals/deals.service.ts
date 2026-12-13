@@ -228,9 +228,9 @@ export class DealsService {
     return result.deal;
   }
 
-  async remove(ctx: Ctx, id: string, expected?: number): Promise<void> {
+  async remove(ctx: Ctx, id: string, expected: number): Promise<void> {
     const result = await this.prisma.deal.updateMany({
-      where: { id, deletedAt: null, ...(expected === undefined ? {} : { version: expected }) },
+      where: { id, deletedAt: null, version: expected },
       data: { deletedAt: new Date(), updatedBy: ctx.userId, version: { increment: 1 } },
     });
     if (result.count === 0) {

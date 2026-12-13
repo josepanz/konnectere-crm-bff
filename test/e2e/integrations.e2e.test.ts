@@ -137,6 +137,62 @@ describe('adaptadores HTTP, outbox y tolerancia a fallos', () => {
     }
   });
 
+  it('404 (URL mal configurada) se reintenta con backoff y no se descarta al primer intento', async () => {
+    status = 404;
+    const { h, admin } = await app({
+      AUDIT_ADAPTER: 'http',
+      AUDIT_URL: `${base}/ruta-equivocada`,
+      AUDIT_API_KEY: 'k',
+      OUTBOX_MAX_ATTEMPTS: '3',
+      OUTBOX_POLL_SECONDS: '0',
+    });
+    try {
+      await h.as(admin).post('/companies').send({ name: 'Acme' }).expect(201);
+      const service = h.app.get(IntegrationsService);
+      await service.flush();
+      const row = await h.prisma.outboxEvent.findFirstOrThrow();
+      expect(row).toMatchObject({ status: 'PENDING', attempts: 1 });
+      // Se corrige la URL del lado del destino: el evento pendiente se entrega.
+      status = 200;
+      await service.processOutbox(new Date(Date.now() + 3_600_000));
+      expect((await h.prisma.outboxEvent.findFirstOrThrow()).status).toBe('SENT');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('purga programada del outbox: SENT y DEAD viejos se borran, lo reciente y PENDING no', async () => {
+    const { h } = await app({
+      OUTBOX_SENT_RETENTION_DAYS: '7',
+      OUTBOX_DEAD_RETENTION_DAYS: '30',
+    });
+    try {
+      const old = new Date(Date.now() - 40 * 86_400_000);
+      const mid = new Date(Date.now() - 10 * 86_400_000);
+      const row = (key: string, status: 'SENT' | 'DEAD' | 'PENDING', createdAt: Date) => ({
+        kind: 'AUDIT' as const,
+        payload: {},
+        idempotencyKey: key,
+        status,
+        createdAt,
+      });
+      await h.prisma.outboxEvent.createMany({
+        data: [
+          row('sent-old', 'SENT', mid),
+          row('sent-new', 'SENT', new Date()),
+          row('dead-old', 'DEAD', old),
+          row('dead-mid', 'DEAD', mid),
+          row('pending-old', 'PENDING', old),
+        ],
+      });
+      expect(await h.app.get(IntegrationsService).purgeOutbox()).toBe(2);
+      const left = (await h.prisma.outboxEvent.findMany()).map((r) => r.idempotencyKey).sort();
+      expect(left).toEqual(['dead-mid', 'pending-old', 'sent-new']);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('adaptador log y none: operan sin outbox', async () => {
     const log = await app({ NOTIFIER_ADAPTER: 'log', AUDIT_ADAPTER: 'log' });
     try {

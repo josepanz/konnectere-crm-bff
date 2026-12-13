@@ -14,6 +14,8 @@ import {
 
 const OUTBOX_LOCK = 7301;
 const OVERDUE_LOCK = 7302;
+const PURGE_LOCK = 7303;
+const DAY_MS = 86_400_000;
 const BATCH = 50;
 
 interface OutboxRow {
@@ -169,6 +171,28 @@ export class IntegrationsService {
       });
       for (const row of rows) await this.attempt(tx, row);
       return rows.length;
+    });
+  }
+
+  /** Purga las filas SENT y DEAD más viejas que la retención configurada. Devuelve cuántas borró. */
+  async purgeOutbox(now: Date = new Date()): Promise<number> {
+    const { outboxSentRetentionDays: sent, outboxDeadRetentionDays: dead } =
+      this.config.integrations;
+    return this.withLock(PURGE_LOCK, async (tx) => {
+      let total = 0;
+      if (sent > 0) {
+        const cutoff = new Date(now.getTime() - sent * DAY_MS);
+        total += (
+          await tx.outboxEvent.deleteMany({ where: { status: 'SENT', createdAt: { lt: cutoff } } })
+        ).count;
+      }
+      if (dead > 0) {
+        const cutoff = new Date(now.getTime() - dead * DAY_MS);
+        total += (
+          await tx.outboxEvent.deleteMany({ where: { status: 'DEAD', createdAt: { lt: cutoff } } })
+        ).count;
+      }
+      return total;
     });
   }
 

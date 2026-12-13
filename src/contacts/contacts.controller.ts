@@ -18,7 +18,7 @@ import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import type { Request, Response } from 'express';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
-import { expectedVersion, ifMatchVersion } from '../common/optimistic.js';
+import { expectedVersion } from '../common/optimistic.js';
 import { parseOrBadRequest } from '../common/zod.js';
 import { ContactImportService, type ImportReport } from './contact-import.service.js';
 import { contactQuery, createContactSchema, updateContactSchema } from './contact.dto.js';
@@ -102,6 +102,6 @@ export class ContactsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Headers() headers: Headers_,
   ): Promise<void> {
-    await this.contacts.remove(ctx, id, ifMatchVersion(headers));
+    await this.contacts.remove(ctx, id, expectedVersion(headers, undefined));
   }
 }

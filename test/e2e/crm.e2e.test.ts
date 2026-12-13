@@ -146,13 +146,14 @@ describe('empresas', () => {
     expect((await a.get(`/companies/${created.id}`)).body.version).toBe(2);
   });
 
-  it('borrado lógico: desaparece del listado y da 404; DELETE con If-Match viejo da 409', async () => {
+  it('borrado lógico: DELETE exige If-Match (428 sin él, 409 si es viejo); desaparece del listado y da 404', async () => {
     const a = h.as(admin);
     const c = (await a.post('/companies').send({ name: 'Borrar' }).expect(201)).body;
+    await a.delete(`/companies/${c.id}`).expect(428);
     await a.delete(`/companies/${c.id}`).set('If-Match', '5').expect(409);
-    await a.delete(`/companies/${c.id}`).expect(204);
+    await a.delete(`/companies/${c.id}`).set('If-Match', '"1"').expect(204);
     await a.get(`/companies/${c.id}`).expect(404);
-    await a.delete(`/companies/${c.id}`).expect(404);
+    await a.delete(`/companies/${c.id}`).set('If-Match', '"2"').expect(404);
     expect((await a.get('/companies').expect(200)).body.items).toHaveLength(0);
     const row = await h.prisma.company.findUnique({ where: { id: c.id } });
     expect(row?.deletedAt).not.toBeNull();
@@ -191,6 +192,21 @@ describe('empresas', () => {
     await a.get('/companies?limit=1000').expect(400);
   });
 
+  it('GET /tags sin limit devuelve hasta 500 y avisa con X-Next-Cursor si hay más', async () => {
+    const a = h.as(admin);
+    await h.prisma.tag.createMany({
+      data: Array.from({ length: 501 }, (_, i) => ({
+        name: `t${String(i).padStart(3, '0')}`,
+        createdBy: 'x',
+      })),
+    });
+    const res = await a.get('/tags').expect(200);
+    expect(res.body).toHaveLength(500);
+    expect(res.headers['x-next-cursor']).toEqual(expect.any(String));
+    const rest = (await a.get(`/tags?cursor=${res.headers['x-next-cursor']}&limit=100`)).body;
+    expect(rest.items.map((t: { name: string }) => t.name)).toEqual(['t500']);
+  });
+
   it('etiquetas: asociar, duplicado 409 y desasociar al borrar la etiqueta', async () => {
     const a = h.as(admin);
     const tag = (await a.post('/tags').send({ name: 'vip', color: '#ff0000' }).expect(201)).body;
@@ -209,6 +225,15 @@ describe('empresas', () => {
       .expect(422);
     expect((await a.get(`/companies?tagId=${tag.id}`)).body.items).toHaveLength(1);
     expect((await a.get('/tags')).body).toHaveLength(1);
+    for (const name of ['b', 'c', 'd']) await a.post('/tags').send({ name }).expect(201);
+    const p1 = (await a.get('/tags?limit=3').expect(200)).body;
+    expect(p1.items.map((t: { name: string }) => t.name)).toEqual(['b', 'c', 'd']);
+    expect(p1.nextCursor).toEqual(expect.any(String));
+    const p2 = (await a.get(`/tags?limit=3&cursor=${p1.nextCursor}`).expect(200)).body;
+    expect(p2.items.map((t: { name: string }) => t.name)).toEqual(['vip']);
+    expect(p2.nextCursor).toBeNull();
+    expect((await a.get('/tags?q=VI').expect(200)).body).toHaveLength(1);
+    await h.prisma.tag.deleteMany({ where: { name: { in: ['b', 'c', 'd'] } } });
     await a.delete(`/tags/${tag.id}`).expect(204);
     await a.delete(`/tags/${tag.id}`).expect(404);
     expect((await a.get(`/companies/${c.id}`)).body.tags).toEqual([]);
@@ -244,7 +269,7 @@ describe('contactos', () => {
       .send({ email: 'ana2@example.test', version: 1 })
       .expect(409);
 
-    await a.delete(`/contacts/${c.id}`).expect(204);
+    await a.delete(`/contacts/${c.id}`).set('If-Match', '2').expect(204);
     const again = await a
       .post('/contacts')
       .send({ name: 'Ana Renacida', email: 'ana2@example.test' })
@@ -252,7 +277,7 @@ describe('contactos', () => {
     expect(again.body.id).toBe(c.id);
     expect(again.body.name).toBe('Ana Renacida');
 
-    await a.delete(`/companies/${company.id}`).expect(204);
+    await a.delete(`/companies/${company.id}`).set('If-Match', '1').expect(204);
     await a.patch(`/contacts/${c.id}`).send({ companyId: company.id, version: 5 }).expect(422);
     expect((await a.get(`/contacts/${c.id}`)).body.company).toBeNull();
   });
@@ -430,7 +455,7 @@ describe('pipelines y etapas', () => {
     ).body;
     await a.delete(`/pipelines/${p.id}/stages/${stage.id}`).expect(409);
     await a.delete(`/pipelines/${p.id}`).expect(409);
-    await a.delete(`/deals/${deal.id}`).expect(204);
+    await a.delete(`/deals/${deal.id}`).set('If-Match', '1').expect(204);
     const removed = await a.delete(`/pipelines/${p.id}/stages/${stage.id}`).expect(200);
     expect(removed.body.stages.map((s: { position: number }) => s.position)).toEqual([
       0, 1, 2, 3, 4, 5,
@@ -603,7 +628,8 @@ describe('deals y kanban', () => {
       .expect(200);
     expect(upd.body).toMatchObject({ amount: '99.9', ownerId: 'otra-persona', version: 2 });
     await a.patch(`/deals/${d.id}`).send({ title: 'viejo', version: 1 }).expect(409);
-    await a.delete(`/deals/${d.id}`).expect(204);
+    await a.delete(`/deals/${d.id}`).expect(428);
+    await a.delete(`/deals/${d.id}`).set('If-Match', '2').expect(204);
     await a.get(`/deals/${d.id}`).expect(404);
   });
 });
@@ -664,7 +690,8 @@ describe('actividades', () => {
     expect((await a.get(`/companies/${company.id}/timeline`).expect(200)).body.items).toHaveLength(
       1,
     );
-    await a.delete(`/activities/${overdue.id}`).expect(204);
+    await a.delete(`/activities/${overdue.id}`).expect(428);
+    await a.delete(`/activities/${overdue.id}`).set('If-Match', '3').expect(204);
     await a.get(`/activities/${overdue.id}`).expect(404);
     expect((await a.get('/activities?system=false')).body.items).toHaveLength(2);
   });
