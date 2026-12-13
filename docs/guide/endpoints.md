@@ -4,19 +4,19 @@ Referencia de **todos** los endpoints HTTP, extraída de `src/*/*.controller.ts`
 
 ## Convenciones comunes
 
-| Tema | Regla (según el código) |
-|---|---|
-| Prefijo | `/api/crm/v1` (`GLOBAL_PREFIX`). |
-| Autenticación | **Global**: `SessionGuard`, `CsrfGuard` y `PermissionsGuard` como `APP_GUARD`. Todo endpoint exige cookie `knx_sid`, salvo `/health` y `/health/ready` (`@Public`). |
-| CSRF | Métodos no seguros exigen `X-CSRF-Token` = cookie `knx_csrf`. Sin él: **403** `Token CSRF inválido`. |
-| Permisos | `@RequirePermissions(...)` en modo **any**: basta uno de la lista. `platform:admin` satisface todo. Sin permiso: **403** `Permisos insuficientes`. |
-| Errores | `application/problem+json`. Validación Zod: **400** con `errors`. |
+| Tema                   | Regla (según el código)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prefijo                | `/api/crm/v1` (`GLOBAL_PREFIX`).                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Autenticación          | **Global**: `SessionGuard`, `CsrfGuard` y `PermissionsGuard` como `APP_GUARD`. Todo endpoint exige cookie `knx_sid`, salvo `/health` y `/health/ready` (`@Public`).                                                                                                                                                                                                                                                                                        |
+| CSRF                   | Métodos no seguros exigen `X-CSRF-Token` = cookie `knx_csrf`. Sin él: **403** `Token CSRF inválido`.                                                                                                                                                                                                                                                                                                                                                       |
+| Permisos               | `@RequirePermissions(...)` en modo **any**: basta uno de la lista. `platform:admin` satisface todo. Sin permiso: **403** `Permisos insuficientes`.                                                                                                                                                                                                                                                                                                         |
+| Errores                | `application/problem+json`. Validación Zod: **400** con `errors`.                                                                                                                                                                                                                                                                                                                                                                                          |
 | Concurrencia optimista | Las escrituras de edición de `companies`, `contacts`, `deals`, `activities` y `pipelines` (`PATCH`, `PUT` de etapas) necesitan la **versión esperada**: header `If-Match: "<versión>"` (también acepta `W/"n"` o `n`) **o** campo `version` en el body. Si vienen ambos deben coincidir (**400**). Si no viene ninguno: **428** `Falta la versión esperada`. Si no coincide: **409** `El <entidad> fue modificado por otro usuario; recargue y reintente`. |
-| `DELETE` | `If-Match` es **opcional** en los deletes. Si se envía y no coincide: **409**. |
-| Soft delete | Borrar marca `deletedAt`; el registro deja de aparecer y responde **404** (`... no encontrado`). Email de contacto restaurable (ver `troubleshooting.md`). |
-| Auditoría | Cada mutación registra un evento `crm.<entidad>.<acción>` en el outbox (`AUDIT`), que se envía a admin-bff si `AUDIT_ADAPTER=http`. |
-| Trazabilidad | `X-Request-Id` propagado. Todas las respuestas llevan `X-Service-Version`. |
-| Paginación | Cursor opaco en base64url (`cursor`, `nextCursor`). `limit` 1–100 (por defecto 25). `sort` = `campo` o `-campo` con lista blanca por recurso; un campo no permitido es **400**. |
+| `DELETE`               | `DELETE` de `companies`, `contacts`, `deals` y `activities` exige la versión (`If-Match`): sin ella **428**, si no coincide **409**. `DELETE` de pipelines, etapas y etiquetas no usa versión (los pipelines/etapas se protegen con un 409 si están en uso).                                                                                                                                                                                               |
+| Soft delete            | Borrar marca `deletedAt`; el registro deja de aparecer y responde **404** (`... no encontrado`). Email de contacto restaurable (ver `troubleshooting.md`).                                                                                                                                                                                                                                                                                                 |
+| Auditoría              | Cada mutación registra un evento `crm.<entidad>.<acción>` en el outbox (`AUDIT`), que se envía a admin-bff si `AUDIT_ADAPTER=http`.                                                                                                                                                                                                                                                                                                                        |
+| Trazabilidad           | `X-Request-Id` propagado. Todas las respuestas llevan `X-Service-Version`.                                                                                                                                                                                                                                                                                                                                                                                 |
+| Paginación             | Cursor opaco en base64url (`cursor`, `nextCursor`). `limit` 1–100 (por defecto 25). `sort` = `campo` o `-campo` con lista blanca por recurso; un campo no permitido es **400**.                                                                                                                                                                                                                                                                            |
 
 > Ejemplos con valores ficticios. `<SID>`, `<CSRF>` son placeholders. UUID de ejemplo: `0195...`.
 
@@ -57,16 +57,16 @@ Tipos: `CALL`, `MEETING`, `TASK`, `NOTE`. Las actividades `system: true` son aut
 - **Permiso:** `crm:activities.read`.
 - **Query:**
 
-| Query | Tipo | Validación |
-|---|---|---|
-| `cursor`, `limit`, `sort`, `q` | comunes | `limit` 1–100 (25). `q` ≤ 100. |
-| `type` | enum | `CALL`, `MEETING`, `TASK`, `NOTE`. |
-| `ownerId` | string | ≤ 128. |
-| `companyId`, `contactId`, `dealId` | UUID | — |
-| `completed` | `true` \| `false` | — |
-| `overdue` | `true` \| `false` | Vencidas: `dueAt` < ahora y sin completar. |
-| `dueFrom`, `dueTo` | ISO 8601 con offset | Rango de vencimiento. |
-| `system` | `true` \| `false` | Incluir actividades automáticas (por defecto sí). |
+| Query                              | Tipo                | Validación                                        |
+| ---------------------------------- | ------------------- | ------------------------------------------------- |
+| `cursor`, `limit`, `sort`, `q`     | comunes             | `limit` 1–100 (25). `q` ≤ 100.                    |
+| `type`                             | enum                | `CALL`, `MEETING`, `TASK`, `NOTE`.                |
+| `ownerId`                          | string              | ≤ 128.                                            |
+| `companyId`, `contactId`, `dealId` | UUID                | —                                                 |
+| `completed`                        | `true` \| `false`   | —                                                 |
+| `overdue`                          | `true` \| `false`   | Vencidas: `dueAt` < ahora y sin completar.        |
+| `dueFrom`, `dueTo`                 | ISO 8601 con offset | Rango de vencimiento.                             |
+| `system`                           | `true` \| `false`   | Incluir actividades automáticas (por defecto sí). |
 
 - **Respuesta:** `200 { items, nextCursor }`.
 
@@ -75,7 +75,25 @@ curl -s "$CRM/activities?overdue=true&type=TASK&limit=10" -H "$H_COOKIE"
 ```
 
 ```json
-{ "items": [ { "id": "0195c100-0000-7000-8000-000000000001", "type": "TASK", "subject": "Llamar a Ana", "notes": null, "dueAt": "2026-12-10T15:00:00.000Z", "completedAt": null, "system": false, "companyId": null, "contactId": "0195c200-0000-7000-8000-000000000002", "dealId": null, "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1 } ], "nextCursor": null }
+{
+  "items": [
+    {
+      "id": "0195c100-0000-7000-8000-000000000001",
+      "type": "TASK",
+      "subject": "Llamar a Ana",
+      "notes": null,
+      "dueAt": "2026-12-10T15:00:00.000Z",
+      "completedAt": null,
+      "system": false,
+      "companyId": null,
+      "contactId": "0195c200-0000-7000-8000-000000000002",
+      "dealId": null,
+      "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+      "version": 1
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 ### 2. GET /api/crm/v1/activities/:id
@@ -87,7 +105,20 @@ curl -s "$CRM/activities/0195c100-0000-7000-8000-000000000001" -H "$H_COOKIE"
 ```
 
 ```json
-{ "id": "0195c100-0000-7000-8000-000000000001", "type": "TASK", "subject": "Llamar a Ana", "notes": null, "dueAt": "2026-12-10T15:00:00.000Z", "completedAt": null, "system": false, "companyId": null, "contactId": "0195c200-0000-7000-8000-000000000002", "dealId": null, "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1 }
+{
+  "id": "0195c100-0000-7000-8000-000000000001",
+  "type": "TASK",
+  "subject": "Llamar a Ana",
+  "notes": null,
+  "dueAt": "2026-12-10T15:00:00.000Z",
+  "completedAt": null,
+  "system": false,
+  "companyId": null,
+  "contactId": "0195c200-0000-7000-8000-000000000002",
+  "dealId": null,
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 1
+}
 ```
 
 ### 3. POST /api/crm/v1/activities
@@ -95,14 +126,14 @@ curl -s "$CRM/activities/0195c100-0000-7000-8000-000000000001" -H "$H_COOKIE"
 - **Permiso:** `crm:activities.write`. **CSRF:** sí.
 - **Body** (`.strict()`: campos desconocidos → 400):
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
-| `type` | enum | sí | `CALL`, `MEETING`, `TASK`, `NOTE`. |
-| `subject` | string | sí | 1–200, se recorta. |
-| `notes` | string \| null | no | ≤ 4000. Vacío = `null`. |
-| `dueAt` | ISO 8601 con offset \| null | no | Fecha de vencimiento. |
-| `companyId`, `contactId`, `dealId` | UUID \| null | no | Referencias existentes (422 si no existen). |
-| `ownerId` | string | no | ≤ 128. Por defecto, el usuario de la sesión. |
+| Campo                              | Tipo                        | Req. | Validación                                   |
+| ---------------------------------- | --------------------------- | ---- | -------------------------------------------- |
+| `type`                             | enum                        | sí   | `CALL`, `MEETING`, `TASK`, `NOTE`.           |
+| `subject`                          | string                      | sí   | 1–200, se recorta.                           |
+| `notes`                            | string \| null              | no   | ≤ 4000. Vacío = `null`.                      |
+| `dueAt`                            | ISO 8601 con offset \| null | no   | Fecha de vencimiento.                        |
+| `companyId`, `contactId`, `dealId` | UUID \| null                | no   | Referencias existentes (422 si no existen).  |
+| `ownerId`                          | string                      | no   | ≤ 128. Por defecto, el usuario de la sesión. |
 
 - **Respuesta:** `201` actividad. **400** validación. **422** referencia inexistente.
 
@@ -112,7 +143,20 @@ curl -s -X POST "$CRM/activities" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: 
 ```
 
 ```json
-{ "id": "0195c100-0000-7000-8000-000000000003", "type": "CALL", "subject": "Llamar a Ana", "notes": null, "dueAt": "2026-12-15T18:00:00.000Z", "completedAt": null, "system": false, "companyId": null, "contactId": "0195c200-0000-7000-8000-000000000002", "dealId": null, "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1 }
+{
+  "id": "0195c100-0000-7000-8000-000000000003",
+  "type": "CALL",
+  "subject": "Llamar a Ana",
+  "notes": null,
+  "dueAt": "2026-12-15T18:00:00.000Z",
+  "completedAt": null,
+  "system": false,
+  "companyId": null,
+  "contactId": "0195c200-0000-7000-8000-000000000002",
+  "dealId": null,
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 1
+}
 ```
 
 ### 4. PATCH /api/crm/v1/activities/:id
@@ -127,12 +171,25 @@ curl -s -X PATCH "$CRM/activities/0195c100-0000-7000-8000-000000000001" -H "$H_C
 ```
 
 ```json
-{ "id": "0195c100-0000-7000-8000-000000000001", "type": "TASK", "subject": "Llamar a Ana", "notes": null, "dueAt": "2026-12-10T15:00:00.000Z", "completedAt": "2026-12-12T16:00:00.000Z", "system": false, "companyId": null, "contactId": "0195c200-0000-7000-8000-000000000002", "dealId": null, "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 2 }
+{
+  "id": "0195c100-0000-7000-8000-000000000001",
+  "type": "TASK",
+  "subject": "Llamar a Ana",
+  "notes": null,
+  "dueAt": "2026-12-10T15:00:00.000Z",
+  "completedAt": "2026-12-12T16:00:00.000Z",
+  "system": false,
+  "companyId": null,
+  "contactId": "0195c200-0000-7000-8000-000000000002",
+  "dealId": null,
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 2
+}
 ```
 
 ### 5. DELETE /api/crm/v1/activities/:id
 
-- **Permiso:** `crm:activities.write`. **CSRF:** sí. **If-Match:** opcional (409 si se envía y no coincide).
+- **Permiso:** `crm:activities.write`. **CSRF:** sí. **If-Match:** obligatorio (428 si falta, 409 si no coincide).
 - **Respuesta:** `204`. **404** `... no encontrado`.
 
 ```bash
@@ -154,7 +211,20 @@ curl -s "$CRM/companies/0195c300-0000-7000-8000-000000000003/timeline?limit=5" -
 ```
 
 ```json
-{ "items": [ { "id": "0195c100-0000-7000-8000-000000000004", "type": "NOTE", "subject": "Stage movido a Propuesta", "system": true, "dealId": "0195c400-0000-7000-8000-000000000004", "companyId": "0195c300-0000-7000-8000-000000000003", "createdAt": "2026-12-11T10:00:00.000Z" } ], "nextCursor": null }
+{
+  "items": [
+    {
+      "id": "0195c100-0000-7000-8000-000000000004",
+      "type": "NOTE",
+      "subject": "Stage movido a Propuesta",
+      "system": true,
+      "dealId": "0195c400-0000-7000-8000-000000000004",
+      "companyId": "0195c300-0000-7000-8000-000000000003",
+      "createdAt": "2026-12-11T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 ### 7. GET /api/crm/v1/contacts/:id/timeline
@@ -166,7 +236,19 @@ curl -s "$CRM/contacts/0195c200-0000-7000-8000-000000000002/timeline?limit=5" -H
 ```
 
 ```json
-{ "items": [ { "id": "0195c100-0000-7000-8000-000000000005", "type": "CALL", "subject": "Llamar a Ana", "system": false, "contactId": "0195c200-0000-7000-8000-000000000002", "createdAt": "2026-12-09T12:00:00.000Z" } ], "nextCursor": null }
+{
+  "items": [
+    {
+      "id": "0195c100-0000-7000-8000-000000000005",
+      "type": "CALL",
+      "subject": "Llamar a Ana",
+      "system": false,
+      "contactId": "0195c200-0000-7000-8000-000000000002",
+      "createdAt": "2026-12-09T12:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 ---
@@ -186,7 +268,26 @@ curl -s "$CRM/companies?size=ENTERPRISE&sort=-createdAt&limit=10" -H "$H_COOKIE"
 ```
 
 ```json
-{ "items": [ { "id": "0195c300-0000-7000-8000-000000000001", "name": "Acme Corporation", "taxId": null, "industry": "Manufactura", "size": "ENTERPRISE", "website": "https://acme.example.test", "address": null, "city": "Springfield", "country": "US", "ownerId": "seed-owner", "version": 1, "tags": [], "createdAt": "2026-10-01T10:00:00.000Z" } ], "nextCursor": null }
+{
+  "items": [
+    {
+      "id": "0195c300-0000-7000-8000-000000000001",
+      "name": "Acme Corporation",
+      "taxId": null,
+      "industry": "Manufactura",
+      "size": "ENTERPRISE",
+      "website": "https://acme.example.test",
+      "address": null,
+      "city": "Springfield",
+      "country": "US",
+      "ownerId": "seed-owner",
+      "version": 1,
+      "tags": [],
+      "createdAt": "2026-10-01T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 ### 9. GET /api/crm/v1/companies/:id
@@ -198,25 +299,38 @@ curl -s "$CRM/companies/0195c300-0000-7000-8000-000000000001" -H "$H_COOKIE"
 ```
 
 ```json
-{ "id": "0195c300-0000-7000-8000-000000000001", "name": "Acme Corporation", "taxId": null, "industry": "Manufactura", "size": "ENTERPRISE", "website": "https://acme.example.test", "address": null, "city": "Springfield", "country": "US", "ownerId": "seed-owner", "version": 1, "tags": [] }
+{
+  "id": "0195c300-0000-7000-8000-000000000001",
+  "name": "Acme Corporation",
+  "taxId": null,
+  "industry": "Manufactura",
+  "size": "ENTERPRISE",
+  "website": "https://acme.example.test",
+  "address": null,
+  "city": "Springfield",
+  "country": "US",
+  "ownerId": "seed-owner",
+  "version": 1,
+  "tags": []
+}
 ```
 
 ### 10. POST /api/crm/v1/companies
 
 - **Permiso:** `crm:companies.write`. **CSRF:** sí. **Body** (`.strict()`):
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
-| `name` | string | sí | 1–200. |
-| `taxId` | string \| null | no | ≤ 50. |
-| `industry` | string \| null | no | ≤ 100. |
-| `size` | enum \| null | no | `MICRO` … `ENTERPRISE`. |
-| `website` | URL http(s) \| null | no | ≤ 300. |
-| `address` | string \| null | no | ≤ 300. |
-| `city` | string \| null | no | ≤ 100. |
-| `country` | string \| null | no | 2 letras. |
-| `ownerId` | string | no | ≤ 128. Por defecto, el usuario de la sesión. |
-| `tagIds` | UUID[] | no | ≤ 30. Deben existir (422). |
+| Campo      | Tipo                | Req. | Validación                                   |
+| ---------- | ------------------- | ---- | -------------------------------------------- |
+| `name`     | string              | sí   | 1–200.                                       |
+| `taxId`    | string \| null      | no   | ≤ 50.                                        |
+| `industry` | string \| null      | no   | ≤ 100.                                       |
+| `size`     | enum \| null        | no   | `MICRO` … `ENTERPRISE`.                      |
+| `website`  | URL http(s) \| null | no   | ≤ 300.                                       |
+| `address`  | string \| null      | no   | ≤ 300.                                       |
+| `city`     | string \| null      | no   | ≤ 100.                                       |
+| `country`  | string \| null      | no   | 2 letras.                                    |
+| `ownerId`  | string              | no   | ≤ 128. Por defecto, el usuario de la sesión. |
+| `tagIds`   | UUID[]              | no   | ≤ 30. Deben existir (422).                   |
 
 - **Respuesta:** `201` empresa. **400** validación.
 
@@ -226,7 +340,20 @@ curl -s -X POST "$CRM/companies" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: a
 ```
 
 ```json
-{ "id": "0195c300-0000-7000-8000-000000000009", "name": "Globex Industries", "taxId": null, "industry": null, "size": "LARGE", "website": "https://globex.example.test", "address": null, "city": null, "country": "US", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1, "tags": [] }
+{
+  "id": "0195c300-0000-7000-8000-000000000009",
+  "name": "Globex Industries",
+  "taxId": null,
+  "industry": null,
+  "size": "LARGE",
+  "website": "https://globex.example.test",
+  "address": null,
+  "city": null,
+  "country": "US",
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 1,
+  "tags": []
+}
 ```
 
 ### 11. PATCH /api/crm/v1/companies/:id
@@ -240,12 +367,25 @@ curl -s -X PATCH "$CRM/companies/0195c300-0000-7000-8000-000000000009" -H "$H_CO
 ```
 
 ```json
-{ "id": "0195c300-0000-7000-8000-000000000009", "name": "Globex Industries", "taxId": null, "industry": "Logística", "size": "LARGE", "website": "https://globex.example.test", "address": null, "city": null, "country": "US", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 2, "tags": [] }
+{
+  "id": "0195c300-0000-7000-8000-000000000009",
+  "name": "Globex Industries",
+  "taxId": null,
+  "industry": "Logística",
+  "size": "LARGE",
+  "website": "https://globex.example.test",
+  "address": null,
+  "city": null,
+  "country": "US",
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 2,
+  "tags": []
+}
 ```
 
 ### 12. DELETE /api/crm/v1/companies/:id
 
-- **Permiso:** `crm:companies.write`. **CSRF:** sí. **If-Match:** opcional.
+- **Permiso:** `crm:companies.write`. **CSRF:** sí. **If-Match:** obligatorio (428 si falta, 409 si no coincide).
 - **Efecto:** borrado lógico. Los contactos y deals que la referenciaban quedan **sin empresa** (no apuntan a un registro borrado).
 - **Respuesta:** `204`.
 
@@ -272,7 +412,23 @@ curl -s "$CRM/contacts?q=ana&limit=5" -H "$H_COOKIE"
 ```
 
 ```json
-{ "items": [ { "id": "0195c200-0000-7000-8000-000000000002", "name": "Ana Pérez", "email": "ana.perez@example.test", "phone": "+595 981 000000", "jobTitle": "Gerente de compras", "companyId": "0195c300-0000-7000-8000-000000000001", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1, "tags": [{ "id": "0195c500-0000-7000-8000-000000000001", "name": "VIP", "color": "#f59e0b" }], "company": { "id": "0195c300-0000-7000-8000-000000000001", "name": "Acme Corporation" } } ], "nextCursor": null }
+{
+  "items": [
+    {
+      "id": "0195c200-0000-7000-8000-000000000002",
+      "name": "Ana Pérez",
+      "email": "ana.perez@example.test",
+      "phone": "+595 981 000000",
+      "jobTitle": "Gerente de compras",
+      "companyId": "0195c300-0000-7000-8000-000000000001",
+      "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+      "version": 1,
+      "tags": [{ "id": "0195c500-0000-7000-8000-000000000001", "name": "VIP", "color": "#f59e0b" }],
+      "company": { "id": "0195c300-0000-7000-8000-000000000001", "name": "Acme Corporation" }
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 ### 14. GET /api/crm/v1/contacts/export
@@ -309,7 +465,15 @@ curl -s -X POST "$CRM/contacts/import" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-T
 ```
 
 ```json
-{ "total": 2, "created": 1, "updated": 0, "unchanged": 0, "failed": 1, "errors": [ { "row": 3, "field": "email", "message": "<mensaje de validación de la fila>" } ], "errorsTruncated": false }
+{
+  "total": 2,
+  "created": 1,
+  "updated": 0,
+  "unchanged": 0,
+  "failed": 1,
+  "errors": [{ "row": 3, "field": "email", "message": "<mensaje de validación de la fila>" }],
+  "errorsTruncated": false
+}
 ```
 
 ### 16. GET /api/crm/v1/contacts/:id
@@ -321,22 +485,33 @@ curl -s "$CRM/contacts/0195c200-0000-7000-8000-000000000002" -H "$H_COOKIE"
 ```
 
 ```json
-{ "id": "0195c200-0000-7000-8000-000000000002", "name": "Ana Pérez", "email": "ana.perez@example.test", "phone": "+595 981 000000", "jobTitle": "Gerente de compras", "companyId": "0195c300-0000-7000-8000-000000000001", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1, "tags": [], "company": { "id": "0195c300-0000-7000-8000-000000000001", "name": "Acme Corporation" } }
+{
+  "id": "0195c200-0000-7000-8000-000000000002",
+  "name": "Ana Pérez",
+  "email": "ana.perez@example.test",
+  "phone": "+595 981 000000",
+  "jobTitle": "Gerente de compras",
+  "companyId": "0195c300-0000-7000-8000-000000000001",
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 1,
+  "tags": [],
+  "company": { "id": "0195c300-0000-7000-8000-000000000001", "name": "Acme Corporation" }
+}
 ```
 
 ### 17. POST /api/crm/v1/contacts
 
 - **Permiso:** `crm:contacts.write`. **CSRF:** sí. **Body** (`.strict()`):
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
-| `name` | string | sí | 1–200. |
-| `email` | email \| null | no | Se normaliza a minúsculas; ≤ 320. Único en toda la tabla. |
-| `phone` | string \| null | no | ≤ 40. |
-| `jobTitle` | string \| null | no | ≤ 120. |
-| `companyId` | UUID \| null | no | Debe existir (422). |
-| `ownerId` | string | no | ≤ 128. Por defecto, el usuario de la sesión. |
-| `tagIds` | UUID[] | no | ≤ 30. |
+| Campo       | Tipo           | Req. | Validación                                                |
+| ----------- | -------------- | ---- | --------------------------------------------------------- |
+| `name`      | string         | sí   | 1–200.                                                    |
+| `email`     | email \| null  | no   | Se normaliza a minúsculas; ≤ 320. Único en toda la tabla. |
+| `phone`     | string \| null | no   | ≤ 40.                                                     |
+| `jobTitle`  | string \| null | no   | ≤ 120.                                                    |
+| `companyId` | UUID \| null   | no   | Debe existir (422).                                       |
+| `ownerId`   | string         | no   | ≤ 128. Por defecto, el usuario de la sesión.              |
+| `tagIds`    | UUID[]         | no   | ≤ 30.                                                     |
 
 - **Respuesta:** `201` contacto. **409** `Ya existe un contacto con ese email`. **422** empresa o etiqueta inexistente.
 
@@ -346,7 +521,18 @@ curl -s -X POST "$CRM/contacts" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: ap
 ```
 
 ```json
-{ "id": "0195c200-0000-7000-8000-000000000010", "name": "Luis Gómez", "email": "luis.gomez@example.test", "phone": null, "jobTitle": null, "companyId": "0195c300-0000-7000-8000-000000000009", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1, "tags": [], "company": { "id": "0195c300-0000-7000-8000-000000000009", "name": "Globex Industries" } }
+{
+  "id": "0195c200-0000-7000-8000-000000000010",
+  "name": "Luis Gómez",
+  "email": "luis.gomez@example.test",
+  "phone": null,
+  "jobTitle": null,
+  "companyId": "0195c300-0000-7000-8000-000000000009",
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 1,
+  "tags": [],
+  "company": { "id": "0195c300-0000-7000-8000-000000000009", "name": "Globex Industries" }
+}
 ```
 
 ### 18. PATCH /api/crm/v1/contacts/:id
@@ -360,12 +546,23 @@ curl -s -X PATCH "$CRM/contacts/0195c200-0000-7000-8000-000000000010" -H "$H_COO
 ```
 
 ```json
-{ "id": "0195c200-0000-7000-8000-000000000010", "name": "Luis Gómez", "email": "luis.gomez@example.test", "phone": null, "jobTitle": "Director comercial", "companyId": "0195c300-0000-7000-8000-000000000009", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 2, "tags": [], "company": { "id": "0195c300-0000-7000-8000-000000000009", "name": "Globex Industries" } }
+{
+  "id": "0195c200-0000-7000-8000-000000000010",
+  "name": "Luis Gómez",
+  "email": "luis.gomez@example.test",
+  "phone": null,
+  "jobTitle": "Director comercial",
+  "companyId": "0195c300-0000-7000-8000-000000000009",
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 2,
+  "tags": [],
+  "company": { "id": "0195c300-0000-7000-8000-000000000009", "name": "Globex Industries" }
+}
 ```
 
 ### 19. DELETE /api/crm/v1/contacts/:id
 
-- **Permiso:** `crm:contacts.write`. **CSRF:** sí. **If-Match:** opcional. **Respuesta:** `204`.
+- **Permiso:** `crm:contacts.write`. **CSRF:** sí. **If-Match:** obligatorio (428/409). **Respuesta:** `204`.
 
 ```bash
 curl -i -X DELETE "$CRM/contacts/0195c200-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF"
@@ -390,7 +587,23 @@ curl -s "$CRM/dashboard" -H "$H_COOKIE"
 ```
 
 ```json
-{ "pipeline": { "id": "0195c600-0000-7000-8000-000000000001", "name": "Ventas" }, "stages": [ { "id": "0195c610-0000-7000-8000-000000000001", "name": "Prospecto", "position": 1, "kind": "OPEN", "count": 3, "amounts": [ { "currency": "USD", "amount": "12000.00" } ] } ], "openDeals": 3, "weighted": [ { "currency": "USD", "amount": "4200.00" } ], "wonThisMonth": { "count": 1, "amounts": [ { "currency": "USD", "amount": "5000.00" } ] }, "overdueActivities": 2 }
+{
+  "pipeline": { "id": "0195c600-0000-7000-8000-000000000001", "name": "Ventas" },
+  "stages": [
+    {
+      "id": "0195c610-0000-7000-8000-000000000001",
+      "name": "Prospecto",
+      "position": 1,
+      "kind": "OPEN",
+      "count": 3,
+      "amounts": [{ "currency": "USD", "amount": "12000.00" }]
+    }
+  ],
+  "openDeals": 3,
+  "weighted": [{ "currency": "USD", "amount": "4200.00" }],
+  "wonThisMonth": { "count": 1, "amounts": [{ "currency": "USD", "amount": "5000.00" }] },
+  "overdueActivities": 2
+}
 ```
 
 ---
@@ -410,7 +623,26 @@ curl -s "$CRM/deals?status=open&sort=-amount&currency=USD" -H "$H_COOKIE"
 ```
 
 ```json
-{ "items": [ { "id": "0195c400-0000-7000-8000-000000000004", "title": "Renovación Acme", "amount": "5000.00", "currency": "USD", "pipelineId": "0195c600-0000-7000-8000-000000000001", "stageId": "0195c610-0000-7000-8000-000000000003", "probability": 60, "expectedCloseDate": "2026-12-31", "closedAt": null, "companyId": "0195c300-0000-7000-8000-000000000001", "contactId": "0195c200-0000-7000-8000-000000000002", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 3 } ], "nextCursor": null }
+{
+  "items": [
+    {
+      "id": "0195c400-0000-7000-8000-000000000004",
+      "title": "Renovación Acme",
+      "amount": "5000.00",
+      "currency": "USD",
+      "pipelineId": "0195c600-0000-7000-8000-000000000001",
+      "stageId": "0195c610-0000-7000-8000-000000000003",
+      "probability": 60,
+      "expectedCloseDate": "2026-12-31",
+      "closedAt": null,
+      "companyId": "0195c300-0000-7000-8000-000000000001",
+      "contactId": "0195c200-0000-7000-8000-000000000002",
+      "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+      "version": 3
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 ### 22. GET /api/crm/v1/deals/board
@@ -424,7 +656,30 @@ curl -s "$CRM/deals/board?pipelineId=0195c600-0000-7000-8000-000000000001" -H "$
 ```
 
 ```json
-{ "pipeline": { "id": "0195c600-0000-7000-8000-000000000001", "name": "Ventas" }, "columns": [ { "stage": { "id": "0195c610-0000-7000-8000-000000000003", "name": "Propuesta", "position": 3, "kind": "OPEN", "defaultProbability": 60 }, "count": 1, "deals": [ { "id": "0195c400-0000-7000-8000-000000000004", "title": "Renovación Acme", "amount": "5000.00", "currency": "USD", "version": 3 } ] } ] }
+{
+  "pipeline": { "id": "0195c600-0000-7000-8000-000000000001", "name": "Ventas" },
+  "columns": [
+    {
+      "stage": {
+        "id": "0195c610-0000-7000-8000-000000000003",
+        "name": "Propuesta",
+        "position": 3,
+        "kind": "OPEN",
+        "defaultProbability": 60
+      },
+      "count": 1,
+      "deals": [
+        {
+          "id": "0195c400-0000-7000-8000-000000000004",
+          "title": "Renovación Acme",
+          "amount": "5000.00",
+          "currency": "USD",
+          "version": 3
+        }
+      ]
+    }
+  ]
+}
 ```
 
 ### 23. GET /api/crm/v1/deals/:id
@@ -436,25 +691,40 @@ curl -s "$CRM/deals/0195c400-0000-7000-8000-000000000004" -H "$H_COOKIE"
 ```
 
 ```json
-{ "id": "0195c400-0000-7000-8000-000000000004", "title": "Renovación Acme", "amount": "5000.00", "currency": "USD", "pipelineId": "0195c600-0000-7000-8000-000000000001", "stageId": "0195c610-0000-7000-8000-000000000003", "probability": 60, "expectedCloseDate": "2026-12-31", "closedAt": null, "companyId": "0195c300-0000-7000-8000-000000000001", "contactId": "0195c200-0000-7000-8000-000000000002", "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 3, "tags": [] }
+{
+  "id": "0195c400-0000-7000-8000-000000000004",
+  "title": "Renovación Acme",
+  "amount": "5000.00",
+  "currency": "USD",
+  "pipelineId": "0195c600-0000-7000-8000-000000000001",
+  "stageId": "0195c610-0000-7000-8000-000000000003",
+  "probability": 60,
+  "expectedCloseDate": "2026-12-31",
+  "closedAt": null,
+  "companyId": "0195c300-0000-7000-8000-000000000001",
+  "contactId": "0195c200-0000-7000-8000-000000000002",
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 3,
+  "tags": []
+}
 ```
 
 ### 24. POST /api/crm/v1/deals
 
 - **Permiso:** `crm:deals.write`. **CSRF:** sí. **Body** (`.strict()`):
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
-| `title` | string | sí | 1–200. |
-| `amount` | number \| string | no (`"0"`) | Decimal ≤ 16 enteros y 2 decimales. |
-| `currency` | string | sí | ISO 4217 (`USD`, `PYG`, …). |
-| `pipelineId` | UUID | no | Por defecto, el pipeline por defecto. |
-| `stageId` | UUID | no | Por defecto, la **primera** etapa del pipeline. Debe pertenecer al pipeline (422). |
-| `probability` | int 0–100 | no | Por defecto, la probabilidad de la etapa. |
-| `expectedCloseDate` | fecha `YYYY-MM-DD` \| null | no | — |
-| `companyId`, `contactId` | UUID \| null | no | Deben existir (422). |
-| `ownerId` | string | no | Por defecto, el usuario de la sesión. |
-| `tagIds` | UUID[] | no | ≤ 30. |
+| Campo                    | Tipo                       | Req.       | Validación                                                                         |
+| ------------------------ | -------------------------- | ---------- | ---------------------------------------------------------------------------------- |
+| `title`                  | string                     | sí         | 1–200.                                                                             |
+| `amount`                 | number \| string           | no (`"0"`) | Decimal ≤ 16 enteros y 2 decimales.                                                |
+| `currency`               | string                     | sí         | ISO 4217 (`USD`, `PYG`, …).                                                        |
+| `pipelineId`             | UUID                       | no         | Por defecto, el pipeline por defecto.                                              |
+| `stageId`                | UUID                       | no         | Por defecto, la **primera** etapa del pipeline. Debe pertenecer al pipeline (422). |
+| `probability`            | int 0–100                  | no         | Por defecto, la probabilidad de la etapa.                                          |
+| `expectedCloseDate`      | fecha `YYYY-MM-DD` \| null | no         | —                                                                                  |
+| `companyId`, `contactId` | UUID \| null               | no         | Deben existir (422).                                                               |
+| `ownerId`                | string                     | no         | Por defecto, el usuario de la sesión.                                              |
+| `tagIds`                 | UUID[]                     | no         | ≤ 30.                                                                              |
 
 - **Respuesta:** `201` deal. **422** `No hay un pipeline configurado` / `El pipeline no tiene etapas` / `La etapa indicada no existe en el pipeline`.
 - **Efecto:** si el owner no es el usuario de la sesión, se notifica al owner (`Se te asignó un deal`).
@@ -465,7 +735,21 @@ curl -s -X POST "$CRM/deals" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: appli
 ```
 
 ```json
-{ "id": "0195c400-0000-7000-8000-000000000010", "title": "Piloto Globex", "amount": "1500.50", "currency": "USD", "pipelineId": "0195c600-0000-7000-8000-000000000001", "stageId": "0195c610-0000-7000-8000-000000000001", "probability": 10, "expectedCloseDate": null, "closedAt": null, "companyId": "0195c300-0000-7000-8000-000000000009", "contactId": null, "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "version": 1 }
+{
+  "id": "0195c400-0000-7000-8000-000000000010",
+  "title": "Piloto Globex",
+  "amount": "1500.50",
+  "currency": "USD",
+  "pipelineId": "0195c600-0000-7000-8000-000000000001",
+  "stageId": "0195c610-0000-7000-8000-000000000001",
+  "probability": 10,
+  "expectedCloseDate": null,
+  "closedAt": null,
+  "companyId": "0195c300-0000-7000-8000-000000000009",
+  "contactId": null,
+  "ownerId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "version": 1
+}
 ```
 
 ### 25. PATCH /api/crm/v1/deals/:id
@@ -479,7 +763,17 @@ curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010" -H "$H_COOKIE
 ```
 
 ```json
-{ "id": "0195c400-0000-7000-8000-000000000010", "title": "Piloto Globex", "amount": "2000.00", "currency": "USD", "pipelineId": "0195c600-0000-7000-8000-000000000001", "stageId": "0195c610-0000-7000-8000-000000000001", "probability": 10, "closedAt": null, "version": 2 }
+{
+  "id": "0195c400-0000-7000-8000-000000000010",
+  "title": "Piloto Globex",
+  "amount": "2000.00",
+  "currency": "USD",
+  "pipelineId": "0195c600-0000-7000-8000-000000000001",
+  "stageId": "0195c610-0000-7000-8000-000000000001",
+  "probability": 10,
+  "closedAt": null,
+  "version": 2
+}
 ```
 
 ### 26. PATCH /api/crm/v1/deals/:id/stage
@@ -497,12 +791,22 @@ curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010/stage" -H "$H_
 ```
 
 ```json
-{ "id": "0195c400-0000-7000-8000-000000000010", "title": "Piloto Globex", "amount": "2000.00", "currency": "USD", "pipelineId": "0195c600-0000-7000-8000-000000000001", "stageId": "0195c610-0000-7000-8000-000000000003", "probability": 60, "closedAt": null, "version": 3 }
+{
+  "id": "0195c400-0000-7000-8000-000000000010",
+  "title": "Piloto Globex",
+  "amount": "2000.00",
+  "currency": "USD",
+  "pipelineId": "0195c600-0000-7000-8000-000000000001",
+  "stageId": "0195c610-0000-7000-8000-000000000003",
+  "probability": 60,
+  "closedAt": null,
+  "version": 3
+}
 ```
 
 ### 27. DELETE /api/crm/v1/deals/:id
 
-- **Permiso:** `crm:deals.write`. **CSRF:** sí. **If-Match:** opcional. **Respuesta:** `204`.
+- **Permiso:** `crm:deals.write`. **CSRF:** sí. **If-Match:** obligatorio (428/409). **Respuesta:** `204`.
 
 ```bash
 curl -i -X DELETE "$CRM/deals/0195c400-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF"
@@ -537,7 +841,12 @@ curl -s "$CRM/health/ready"
 ```
 
 ```json
-{ "status": "ok", "info": { "postgres": { "status": "up" }, "redis": { "status": "up" } }, "error": {}, "details": { "postgres": { "status": "up" }, "redis": { "status": "up" } } }
+{
+  "status": "ok",
+  "info": { "postgres": { "status": "up" }, "redis": { "status": "up" } },
+  "error": {},
+  "details": { "postgres": { "status": "up" }, "redis": { "status": "up" } }
+}
 ```
 
 ---
@@ -549,7 +858,7 @@ Un pipeline tiene etapas ordenadas (`position`). Cada etapa tiene `kind` (`OPEN`
 ### 30. GET /api/crm/v1/pipelines
 
 - **Permiso:** `crm:deals.read` **o** `crm:pipelines.write`.
-- **Query:** ninguna. **No está paginado**: devuelve todos los pipelines no borrados, primero el de por defecto y luego por antigüedad.
+- **Query:** ninguna. **No está paginado por diseño**: un tenant tiene unos pocos pipelines (cada uno trae sus etapas y la UI los edita todos juntos). Devuelve todos los pipelines no borrados, primero el de por defecto y luego por antigüedad.
 - **Respuesta:** `200 PipelineView[]` (arreglo directo) con sus etapas ordenadas por `position`.
 
 ```bash
@@ -557,7 +866,24 @@ curl -s "$CRM/pipelines" -H "$H_COOKIE"
 ```
 
 ```json
-[ { "id": "0195c600-0000-7000-8000-000000000001", "name": "Ventas", "isDefault": true, "version": 1, "stages": [ { "id": "0195c610-0000-7000-8000-000000000001", "name": "Prospecto", "position": 1, "defaultProbability": 10, "kind": "OPEN", "version": 1 } ] } ]
+[
+  {
+    "id": "0195c600-0000-7000-8000-000000000001",
+    "name": "Ventas",
+    "isDefault": true,
+    "version": 1,
+    "stages": [
+      {
+        "id": "0195c610-0000-7000-8000-000000000001",
+        "name": "Prospecto",
+        "position": 1,
+        "defaultProbability": 10,
+        "kind": "OPEN",
+        "version": 1
+      }
+    ]
+  }
+]
 ```
 
 ### 31. GET /api/crm/v1/pipelines/:id
@@ -569,7 +895,22 @@ curl -s "$CRM/pipelines/0195c600-0000-7000-8000-000000000001" -H "$H_COOKIE"
 ```
 
 ```json
-{ "id": "0195c600-0000-7000-8000-000000000001", "name": "Ventas", "isDefault": true, "version": 1, "stages": [ { "id": "0195c610-0000-7000-8000-000000000001", "name": "Prospecto", "position": 1, "defaultProbability": 10, "kind": "OPEN", "version": 1 } ] }
+{
+  "id": "0195c600-0000-7000-8000-000000000001",
+  "name": "Ventas",
+  "isDefault": true,
+  "version": 1,
+  "stages": [
+    {
+      "id": "0195c610-0000-7000-8000-000000000001",
+      "name": "Prospecto",
+      "position": 1,
+      "defaultProbability": 10,
+      "kind": "OPEN",
+      "version": 1
+    }
+  ]
+}
 ```
 
 ### 32. POST /api/crm/v1/pipelines
@@ -583,7 +924,30 @@ curl -s -X POST "$CRM/pipelines" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: a
 ```
 
 ```json
-{ "id": "0195c600-0000-7000-8000-000000000002", "name": "Partners", "isDefault": false, "version": 1, "stages": [ { "id": "0195c610-0000-7000-8000-000000000010", "name": "Contacto", "position": 1, "defaultProbability": 20, "kind": "OPEN", "version": 1 }, { "id": "0195c610-0000-7000-8000-000000000011", "name": "Firmado", "position": 2, "defaultProbability": 100, "kind": "WON", "version": 1 } ] }
+{
+  "id": "0195c600-0000-7000-8000-000000000002",
+  "name": "Partners",
+  "isDefault": false,
+  "version": 1,
+  "stages": [
+    {
+      "id": "0195c610-0000-7000-8000-000000000010",
+      "name": "Contacto",
+      "position": 1,
+      "defaultProbability": 20,
+      "kind": "OPEN",
+      "version": 1
+    },
+    {
+      "id": "0195c610-0000-7000-8000-000000000011",
+      "name": "Firmado",
+      "position": 2,
+      "defaultProbability": 100,
+      "kind": "WON",
+      "version": 1
+    }
+  ]
+}
 ```
 
 ### 33. PATCH /api/crm/v1/pipelines/:id
@@ -597,12 +961,18 @@ curl -s -X PATCH "$CRM/pipelines/0195c600-0000-7000-8000-000000000002" -H "$H_CO
 ```
 
 ```json
-{ "id": "0195c600-0000-7000-8000-000000000002", "name": "Partners LATAM", "isDefault": false, "version": 2, "stages": [] }
+{
+  "id": "0195c600-0000-7000-8000-000000000002",
+  "name": "Partners LATAM",
+  "isDefault": false,
+  "version": 2,
+  "stages": []
+}
 ```
 
 ### 34. DELETE /api/crm/v1/pipelines/:id
 
-- **Permiso:** `crm:pipelines.write`. **CSRF:** sí. **If-Match:** opcional.
+- **Permiso:** `crm:pipelines.write`. **CSRF:** sí. **If-Match:** obligatorio (428 si falta, 409 si no coincide).
 - **Respuesta:** `204`. **409** `El pipeline tiene deals; muévalos antes de eliminarlo`.
 
 ```bash
@@ -629,7 +999,30 @@ curl -s -X POST "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages" -H 
 ```
 
 ```json
-{ "id": "0195c600-0000-7000-8000-000000000002", "name": "Partners LATAM", "isDefault": false, "version": 2, "stages": [ { "id": "0195c610-0000-7000-8000-000000000010", "name": "Contacto", "position": 1, "defaultProbability": 20, "kind": "OPEN", "version": 1 }, { "id": "0195c610-0000-7000-8000-000000000012", "name": "Negociación", "position": 2, "defaultProbability": 70, "kind": "OPEN", "version": 1 } ] }
+{
+  "id": "0195c600-0000-7000-8000-000000000002",
+  "name": "Partners LATAM",
+  "isDefault": false,
+  "version": 2,
+  "stages": [
+    {
+      "id": "0195c610-0000-7000-8000-000000000010",
+      "name": "Contacto",
+      "position": 1,
+      "defaultProbability": 20,
+      "kind": "OPEN",
+      "version": 1
+    },
+    {
+      "id": "0195c610-0000-7000-8000-000000000012",
+      "name": "Negociación",
+      "position": 2,
+      "defaultProbability": 70,
+      "kind": "OPEN",
+      "version": 1
+    }
+  ]
+}
 ```
 
 ### 36. PUT /api/crm/v1/pipelines/:id/stages/order
@@ -644,7 +1037,30 @@ curl -s -X PUT "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/order
 ```
 
 ```json
-{ "id": "0195c600-0000-7000-8000-000000000002", "name": "Partners LATAM", "isDefault": false, "version": 2, "stages": [ { "id": "0195c610-0000-7000-8000-000000000012", "name": "Negociación", "position": 1, "defaultProbability": 70, "kind": "OPEN", "version": 1 }, { "id": "0195c610-0000-7000-8000-000000000010", "name": "Contacto", "position": 2, "defaultProbability": 20, "kind": "OPEN", "version": 1 } ] }
+{
+  "id": "0195c600-0000-7000-8000-000000000002",
+  "name": "Partners LATAM",
+  "isDefault": false,
+  "version": 2,
+  "stages": [
+    {
+      "id": "0195c610-0000-7000-8000-000000000012",
+      "name": "Negociación",
+      "position": 1,
+      "defaultProbability": 70,
+      "kind": "OPEN",
+      "version": 1
+    },
+    {
+      "id": "0195c610-0000-7000-8000-000000000010",
+      "name": "Contacto",
+      "position": 2,
+      "defaultProbability": 20,
+      "kind": "OPEN",
+      "version": 1
+    }
+  ]
+}
 ```
 
 ### 37. PATCH /api/crm/v1/pipelines/:id/stages/:stageId
@@ -659,7 +1075,22 @@ curl -s -X PATCH "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/019
 ```
 
 ```json
-{ "id": "0195c600-0000-7000-8000-000000000002", "name": "Partners LATAM", "isDefault": false, "version": 2, "stages": [ { "id": "0195c610-0000-7000-8000-000000000012", "name": "Negociación", "position": 1, "defaultProbability": 75, "kind": "OPEN", "version": 2 } ] }
+{
+  "id": "0195c600-0000-7000-8000-000000000002",
+  "name": "Partners LATAM",
+  "isDefault": false,
+  "version": 2,
+  "stages": [
+    {
+      "id": "0195c610-0000-7000-8000-000000000012",
+      "name": "Negociación",
+      "position": 1,
+      "defaultProbability": 75,
+      "kind": "OPEN",
+      "version": 2
+    }
+  ]
+}
 ```
 
 ### 38. DELETE /api/crm/v1/pipelines/:id/stages/:stageId
@@ -684,14 +1115,18 @@ Las etiquetas son globales. El nombre es único (restricción en base de datos y
 ### 39. GET /api/crm/v1/tags
 
 - **Permiso:** `crm:contacts.read` **o** `crm:companies.read` **o** `crm:deals.read`.
-- **Respuesta:** `200 Tag[]` (hasta **500**, ordenadas por nombre). **No** tiene paginación.
+- **Query (opcional):** `limit` (1–100), `cursor`, `q` (nombre contiene). Ordenadas por nombre.
+- **Respuesta:** con `limit` o `cursor`: `200 { items, nextCursor }`. Sin ellos (modo compatible): `200 Tag[]` con hasta **500** etiquetas y, si hay más, el header `X-Next-Cursor` (se continúa con `?cursor=<valor>&limit=…`).
 
 ```bash
 curl -s "$CRM/tags" -H "$H_COOKIE"
 ```
 
 ```json
-[ { "id": "0195c500-0000-7000-8000-000000000001", "name": "VIP", "color": "#f59e0b" }, { "id": "0195c500-0000-7000-8000-000000000002", "name": "Partner", "color": null } ]
+[
+  { "id": "0195c500-0000-7000-8000-000000000001", "name": "VIP", "color": "#f59e0b" },
+  { "id": "0195c500-0000-7000-8000-000000000002", "name": "Partner", "color": null }
+]
 ```
 
 ### 40. POST /api/crm/v1/tags
@@ -726,15 +1161,15 @@ HTTP/1.1 204 No Content
 
 ## Códigos de error por tipo
 
-| Código | Cuándo |
-|---|---|
-| 400 | Validación Zod, UUID inválido, `sort` no permitido, `cursor` inválido, `If-Match` mal formado, `If-Match` y `version` distintos. |
-| 401 | Sin sesión (`Sesión requerida`) o sesión inválida. |
-| 403 | `Token CSRF inválido` o `Permisos insuficientes`. |
-| 404 | Recurso inexistente o borrado lógicamente. |
-| 409 | Conflicto de versión, email o nombre duplicado, o restricción de borrado (pipeline con deals, etapa con deals, última etapa). |
-| 413 | Import: archivo o número de filas por encima del límite. |
-| 415 | Import con `Content-Type` distinto de `text/csv`. |
-| 422 | Referencia inexistente (empresa, contacto, deal, etiqueta, etapa de otro pipeline) o `stageIds` incompleto. |
-| 428 | Falta la versión esperada en una edición. |
-| 429 | Rate limit (`RATE_LIMIT_MAX` por ventana por IP; valor por defecto 600/60 s). |
+| Código | Cuándo                                                                                                                           |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | Validación Zod, UUID inválido, `sort` no permitido, `cursor` inválido, `If-Match` mal formado, `If-Match` y `version` distintos. |
+| 401    | Sin sesión (`Sesión requerida`) o sesión inválida.                                                                               |
+| 403    | `Token CSRF inválido` o `Permisos insuficientes`.                                                                                |
+| 404    | Recurso inexistente o borrado lógicamente.                                                                                       |
+| 409    | Conflicto de versión, email o nombre duplicado, o restricción de borrado (pipeline con deals, etapa con deals, última etapa).    |
+| 413    | Import: archivo o número de filas por encima del límite.                                                                         |
+| 415    | Import con `Content-Type` distinto de `text/csv`.                                                                                |
+| 422    | Referencia inexistente (empresa, contacto, deal, etiqueta, etapa de otro pipeline) o `stageIds` incompleto.                      |
+| 428    | Falta la versión esperada en una edición.                                                                                        |
+| 429    | Rate limit (`RATE_LIMIT_MAX` por ventana por IP; valor por defecto 600/60 s).                                                    |

@@ -14,7 +14,7 @@ import {
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
-import { expectedVersion, ifMatchVersion } from '../common/optimistic.js';
+import { expectedVersion } from '../common/optimistic.js';
 import { parseOrBadRequest } from '../common/zod.js';
 import { companyQuery, createCompanySchema, updateCompanySchema } from './company.dto.js';
 import { CompaniesService } from './companies.service.js';
@@ -67,6 +67,6 @@ export class CompaniesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Headers() headers: Headers_,
   ): Promise<void> {
-    await this.companies.remove(ctx, id, ifMatchVersion(headers));
+    await this.companies.remove(ctx, id, expectedVersion(headers, undefined));
   }
 }

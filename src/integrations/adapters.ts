@@ -34,7 +34,13 @@ export class LogAudit extends AuditPort {
   }
 }
 
-/** POST JSON M2M con `X-Api-Key` e `Idempotency-Key`. 5xx/red/408/429 reintentables; el resto de 4xx permanente. */
+/**
+ * Un 401/403/404 casi siempre es de configuración (URL, ruta o API key mal puestas) y se corrige sin perder el evento:
+ * se reintenta con backoff hasta `OUTBOX_MAX_ATTEMPTS` en lugar de descartarlo al primer intento.
+ */
+const RETRYABLE_CLIENT_ERRORS: readonly number[] = [401, 403, 404, 408, 429];
+
+/** POST JSON M2M con `X-Api-Key` e `Idempotency-Key`. 5xx/red/401/403/404/408/429 reintentables; el resto de 4xx permanente. */
 async function postJson(
   endpoint: { fetchFn: FetchLike; target: HttpTarget; timeoutMs: number },
   headers: Record<string, string>,
@@ -54,7 +60,9 @@ async function postJson(
   }
   if (response.ok) return;
   const permanent =
-    response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status);
+    response.status >= 400 &&
+    response.status < 500 &&
+    !RETRYABLE_CLIENT_ERRORS.includes(response.status);
   throw new DeliveryError(`HTTP ${response.status}`, permanent);
 }
 

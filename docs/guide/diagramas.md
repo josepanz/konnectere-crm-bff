@@ -60,7 +60,7 @@ sequenceDiagram
         end
         alt entregado (2xx)
             WK->>OB: status = SENT, sentAt = now
-        else 5xx, red, 408, 429
+        else 5xx, red, 401, 403, 404, 408, 429
             WK->>OB: attempts + 1, nextAttemptAt = backoff, lastError
             Note over WK,OB: Si attempts >= OUTBOX_MAX_ATTEMPTS → DEAD
         else 4xx de contrato
