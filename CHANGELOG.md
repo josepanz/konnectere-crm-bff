@@ -1,3 +1,9 @@
+## [1.3.4-beta.3](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.4-beta.2...v1.3.4-beta.3) (2026-12-13)
+
+### Bug Fixes
+
+* **deps:** toma bff-kit y contracts 1.8.0 de platform ([26dd1e7](https://github.com/josepanz/konnectere-crm-bff/commit/26dd1e7ab54c4d13a00c73d7680de1550b4fb7b8))
+
 ## [1.3.4-beta.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.4-beta.1...v1.3.4-beta.2) (2026-12-13)
 
 ### Bug Fixes
