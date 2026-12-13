@@ -8,7 +8,8 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { TerminusModule } from '@nestjs/terminus';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import {
-  CsrfGuard,
+  DataAuditModule,
+  dataAuditConfigFromEnv,
   PermissionsGuard,
   ProblemDetailsFilter,
   RequestIdMiddleware,
@@ -19,7 +20,13 @@ import {
 import { LoggerModule } from 'nestjs-pino';
 import { pinoHttpOptions, sessionModuleOptions } from './app.module-options.js';
 import { ActivitiesModule } from './activities/activities.module.js';
+import {
+  anchorIntervalFromEnv,
+  AUDIT_ANCHOR_INTERVAL,
+  AuditAnchorJob,
+} from './audit/audit-anchor.job.js';
 import { APP_CONFIG, type AppConfig, loadConfig } from './config/app-config.js';
+import { CsrfGuardExceptInternal } from './common/csrf-except-internal.guard.js';
 import { CompaniesModule } from './companies/companies.module.js';
 import { ContactsModule } from './contacts/contacts.module.js';
 import { CoreModule } from './core/core.module.js';
@@ -27,6 +34,7 @@ import { DashboardModule } from './dashboard/dashboard.module.js';
 import { DealsModule } from './deals/deals.module.js';
 import { HealthController } from './health/health.controller.js';
 import { IntegrationsModule } from './integrations/integrations.module.js';
+import { PrismaService } from './prisma/prisma.service.js';
 import { PipelinesModule } from './pipelines/pipelines.module.js';
 import { TagsModule } from './tags/tags.module.js';
 
@@ -41,7 +49,8 @@ export interface AppModuleOptions {
 @Module({})
 export class AppModule implements NestModule {
   static forRoot(options: AppModuleOptions = {}): DynamicModule {
-    const config: AppConfig = loadConfig(options.env ?? process.env);
+    const env = options.env ?? process.env;
+    const config: AppConfig = loadConfig(env);
     return {
       module: AppModule,
       imports: [
@@ -49,6 +58,11 @@ export class AppModule implements NestModule {
         IntegrationsModule.forRoot(config, { scheduler: options.scheduler ?? true }),
         LoggerModule.forRoot({ pinoHttp: pinoHttpOptions(config) }),
         SessionModule.forRoot(sessionModuleOptions(config, options.redis)),
+        // Auditoría de datos y eventos (PERMISSION_DENIED): opcional por DATA_AUDIT_* / AUDIT_EVENTS_*.
+        DataAuditModule.forRoot({
+          clientToken: PrismaService,
+          config: dataAuditConfigFromEnv(env),
+        }),
         ThrottlerModule.forRoot([
           { name: 'default', ttl: config.rateLimit.ttlMs, limit: config.rateLimit.max },
         ]),
@@ -64,10 +78,12 @@ export class AppModule implements NestModule {
       controllers: [HealthController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
+        { provide: AUDIT_ANCHOR_INTERVAL, useValue: anchorIntervalFromEnv(env) },
+        AuditAnchorJob,
         // Orden: rate limit -> sesión -> CSRF (métodos no seguros) -> permisos del handler.
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_GUARD, useClass: SessionGuard },
-        { provide: APP_GUARD, useClass: CsrfGuard },
+        { provide: APP_GUARD, useClass: CsrfGuardExceptInternal },
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
       ],

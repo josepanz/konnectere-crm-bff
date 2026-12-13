@@ -118,3 +118,33 @@ Política de reintentos del adaptador HTTP: los 5xx, errores de red, `401`, `403
 | `WITH_FCM`     | `false`   | Sin efecto en este BFF.                                    |
 
 Token para dependencias privadas: `NPM_TOKEN` como secret de build. No queda en la imagen.
+
+## 11. Auditoría de datos y eventos (opcional)
+
+Además del puerto `audit` de la sección 6 (eventos de dominio `crm.<entidad>.<acción>`, que **sigue igual**), el CRM participa en el ecosistema de auditoría (guía maestra: `konnectere-platform/docs/guia/guia-implementacion.md#auditoría-eventos-datos-y-logs`): auditoría de datos antes/después por trigger y el evento `PERMISSION_DENIED`. Todo es opcional: sin variables el CRM no depende de otro servicio ni deja de arrancar. La correlación entre capas es el `traceId` (`X-Request-Id`).
+
+| Variable                                                       | Default                                           | Descripción                                                                                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVICE_API_KEYS`                                             | vacío                                             | `id:sha256hex[,..]`. Autoriza la API interna M2M (hoy solo `/internal/data-audit/*`); sin ella responde 401. Debe incluir la clave de `admin-bff`.    |
+| `DATA_AUDIT_ENABLED`                                           | `true` fuera de producción, `false` en producción | Registra el interceptor de contexto y monta `/internal/data-audit/*`. **En producción hay que habilitarla** (con la migración `data_audit` aplicada). |
+| `AUDIT_SOURCE_ID`                                              | `SERVICE_NAME` o `bff`                            | Id de esta fuente en admin-bff (`crm-bff` en el ConfigMap).                                                                                           |
+| `DATA_AUDIT_ANCHOR_INTERVAL_MS`                                | `3600000`                                         | Cada cuánto se crea el ancla global de la cadena; `0` lo desactiva. Seguro con varias réplicas (lock consultivo).                                     |
+| `DATA_AUDIT_RELAY_ENABLED` / `_URL` / `_API_KEY`               | `false` / vacío / vacío                           | Relay de cambios a `http://<admin-bff>/api/admin/v1/internal/data-changes`; exige URL. La clave va en el Secret (hash en admin-bff con id `crm-bff`). |
+| `DATA_AUDIT_RELAY_INTERVAL_MS` / `_BATCH_SIZE` / `_TIMEOUT_MS` | `5000` / `200` / `5000`                           | Cadencia, lote y timeout.                                                                                                                             |
+| `AUDIT_EVENTS_ENABLED` / `_INGEST_URL` / `_API_KEY`            | `false` / vacío / vacío                           | Outbox de eventos (`PERMISSION_DENIED`) a `http://<admin-bff>/api/admin/v1/internal/audit-events`; exige URL.                                         |
+| `AUDIT_EVENTS_INTERVAL_MS` / `_MAX_ATTEMPTS` / `_TIMEOUT_MS`   | `5000` / `10` / `3000`                            | Cadencia del despachador, intentos antes de `dead` y timeout.                                                                                         |
+
+Un booleano inválido hace fallar el arranque; una configuración incompleta (p. ej. relay habilitado sin URL) deja un aviso en el log y desactiva esa pieza.
+
+### 11.1 Tablas con auditoría de datos
+
+`company`, `contact`, `pipeline`, `stage`, `deal`, `activity` y `tag`. No se auditan `outbox_event` (cola técnica) ni las tablas implícitas de etiquetas (`_CompanyToTag`, `_ContactToTag`, `_DealToTag`: sin clave propia). Por trigger, cada cambio queda en `data_audit_log` (append-only) con `old_data`/`new_data` (solo columnas cambiadas), actor (`user:<userId>`), motivo (`X-Change-Reason` o campo `reason`), `traceId`, IP enmascarada y user-agent resumido. El borrado lógico (`deletedAt`) aparece como una actualización.
+
+- **Convivencia con las columnas propias:** el esquema ya tenía `createdAt`, `createdBy`, `updatedAt`, `updatedBy` y `version` (concurrencia optimista) en camelCase. La auditoría agrega **columnas nuevas en snake_case** (`created_at`, `created_by`, `last_changed_at`, `last_changed_by`, `changed_reason`, `aud_version`, `checksum`, `change_signature`) que conviven sin tocar las propias; en `schema.prisma` las dos primeras figuran como `auditCreatedAt` y `auditCreatedBy`. `version` (concurrencia) y `aud_version` (auditoría) son independientes.
+- **Volátiles:** `updatedAt` en todas las tablas y `activity.overdueNotifiedAt` no generan versión por sí solos cuando el cambio lo hace el sistema (sin actor), p. ej. el aviso de actividades vencidas.
+- **Redacción:** no hay columnas secretas; el trigger igualmente oculta cualquier `*_hash`, `*secret*`, `password*` o `token*` que se agregue.
+- Los datos personales (email, teléfono) **sí** quedan en el log: es parte del antes/después. Aplicar la retención de la guía maestra (`fn_knx_data_audit_purge`) según la política de datos.
+
+### 11.2 Evento PERMISSION_DENIED
+
+Un 403 de `PermissionsGuard` (falta de permiso en un handler) emite `PERMISSION_DENIED` (`outcome: denied`, actor, recurso `METHOD /ruta`, permisos requeridos, traza, IP enmascarada) al outbox `audit_event_outbox`, que se entrega a admin-bff con `AUDIT_EVENTS_*`. Es best-effort: un fallo nunca cambia la respuesta. El 403 de CSRF no lo emite (lo resuelve otro guard).

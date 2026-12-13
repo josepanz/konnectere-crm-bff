@@ -1,6 +1,8 @@
 // Esquema de konnectere-crm-bff. Postgres 18 (uuidv7() nativo).
 // Convenciones: ids uuidv7, auditoría (createdBy/updatedBy = userId de la sesión), borrado lógico (deletedAt)
-// y `version` para concurrencia optimista.
+// y `version` para concurrencia optimista. Las columnas `created_at`, `created_by`, `last_changed_*`, `changed_reason`,
+// `aud_version`, `checksum` y `change_signature` son de la auditoría de datos por trigger (migración data_audit):
+// conviven con las propias (`createdAt`, `createdBy`, `version`), que no cambian.
 generator client {
   provider            = "prisma-client"
   output              = "../src/generated/prisma"
@@ -45,11 +47,19 @@ enum OutboxStatus {
 }
 
 model Tag {
-  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name      String   @unique @db.VarChar(60)
-  color     String?  @db.VarChar(16)
-  createdBy String   @db.VarChar(128)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name            String    @unique @db.VarChar(60)
+  color           String?   @db.VarChar(16)
+  createdBy       String    @db.VarChar(128)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  auditCreatedAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  auditCreatedBy  String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   companies Company[]
   contacts  Contact[]
@@ -59,23 +69,31 @@ model Tag {
 }
 
 model Company {
-  id        String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name      String       @db.VarChar(200)
+  id              String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name            String       @db.VarChar(200)
   /// Documento fiscal genérico (RUC, NIT, RFC, EIN...): texto libre.
-  taxId     String?      @db.VarChar(50)
-  industry  String?      @db.VarChar(100)
-  size      CompanySize?
-  website   String?      @db.VarChar(300)
-  address   String?      @db.VarChar(300)
-  city      String?      @db.VarChar(100)
-  country   String?      @db.VarChar(2)
-  ownerId   String       @db.VarChar(128)
-  createdBy String       @db.VarChar(128)
-  updatedBy String       @db.VarChar(128)
-  createdAt DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
-  deletedAt DateTime?    @db.Timestamptz(3)
-  version   Int          @default(1)
+  taxId           String?      @db.VarChar(50)
+  industry        String?      @db.VarChar(100)
+  size            CompanySize?
+  website         String?      @db.VarChar(300)
+  address         String?      @db.VarChar(300)
+  city            String?      @db.VarChar(100)
+  country         String?      @db.VarChar(2)
+  ownerId         String       @db.VarChar(128)
+  createdBy       String       @db.VarChar(128)
+  updatedBy       String       @db.VarChar(128)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt       DateTime?    @db.Timestamptz(3)
+  version         Int          @default(1)
+  auditCreatedAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  auditCreatedBy  String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?      @map("change_signature")
 
   tags       Tag[]
   contacts   Contact[]
@@ -89,20 +107,28 @@ model Company {
 }
 
 model Contact {
-  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name      String    @db.VarChar(200)
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name            String    @db.VarChar(200)
   /// Siempre en minúsculas; clave de idempotencia del import CSV.
-  email     String?   @unique @db.VarChar(320)
-  phone     String?   @db.VarChar(40)
-  jobTitle  String?   @db.VarChar(120)
-  companyId String?   @db.Uuid
-  ownerId   String    @db.VarChar(128)
-  createdBy String    @db.VarChar(128)
-  updatedBy String    @db.VarChar(128)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
-  deletedAt DateTime? @db.Timestamptz(3)
-  version   Int       @default(1)
+  email           String?   @unique @db.VarChar(320)
+  phone           String?   @db.VarChar(40)
+  jobTitle        String?   @db.VarChar(120)
+  companyId       String?   @db.Uuid
+  ownerId         String    @db.VarChar(128)
+  createdBy       String    @db.VarChar(128)
+  updatedBy       String    @db.VarChar(128)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt       DateTime? @db.Timestamptz(3)
+  version         Int       @default(1)
+  auditCreatedAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  auditCreatedBy  String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   company    Company?   @relation(fields: [companyId], references: [id])
   tags       Tag[]
@@ -118,15 +144,23 @@ model Contact {
 }
 
 model Pipeline {
-  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name      String    @db.VarChar(120)
-  isDefault Boolean   @default(false)
-  createdBy String    @db.VarChar(128)
-  updatedBy String    @db.VarChar(128)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
-  deletedAt DateTime? @db.Timestamptz(3)
-  version   Int       @default(1)
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name            String    @db.VarChar(120)
+  isDefault       Boolean   @default(false)
+  createdBy       String    @db.VarChar(128)
+  updatedBy       String    @db.VarChar(128)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt       DateTime? @db.Timestamptz(3)
+  version         Int       @default(1)
+  auditCreatedAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  auditCreatedBy  String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   stages Stage[]
   deals  Deal[]
@@ -147,6 +181,14 @@ model Stage {
   createdAt          DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
   version            Int       @default(1)
+  auditCreatedAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  auditCreatedBy     String?   @map("created_by")
+  lastChangedAt      DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy      String?   @map("last_changed_by")
+  changedReason      String?   @map("changed_reason")
+  audVersion         Int       @default(1) @map("aud_version")
+  checksum           String?
+  changeSignature    String?   @map("change_signature")
 
   pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
   deals    Deal[]
@@ -175,6 +217,14 @@ model Deal {
   updatedAt         DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
   deletedAt         DateTime? @db.Timestamptz(3)
   version           Int       @default(1)
+  auditCreatedAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  auditCreatedBy    String?   @map("created_by")
+  lastChangedAt     DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy     String?   @map("last_changed_by")
+  changedReason     String?   @map("changed_reason")
+  audVersion        Int       @default(1) @map("aud_version")
+  checksum          String?
+  changeSignature   String?   @map("change_signature")
 
   pipeline   Pipeline   @relation(fields: [pipelineId], references: [id])
   stage      Stage      @relation(fields: [stageId], references: [id])
@@ -213,6 +263,14 @@ model Activity {
   updatedAt         DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
   deletedAt         DateTime?    @db.Timestamptz(3)
   version           Int          @default(1)
+  auditCreatedAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  auditCreatedBy    String?      @map("created_by")
+  lastChangedAt     DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy     String?      @map("last_changed_by")
+  changedReason     String?      @map("changed_reason")
+  audVersion        Int          @default(1) @map("aud_version")
+  checksum          String?
+  changeSignature   String?      @map("change_signature")
 
   company Company? @relation(fields: [companyId], references: [id])
   contact Contact? @relation(fields: [contactId], references: [id])

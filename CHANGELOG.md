@@ -1,3 +1,27 @@
+## [1.4.0-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.4...v1.4.0-next.1) (2026-12-13)
+
+### Features
+
+* **audit:** auditPrisma, DataAuditModule, relay, outbox y job de anclaje opcionales ([abe6581](https://github.com/josepanz/konnectere-crm-bff/commit/abe6581f22d8e26e7d13b9f69bfe8a6a94d71a0f))
+* **db:** migración de auditoría de datos para el dominio CRM ([fb1c359](https://github.com/josepanz/konnectere-crm-bff/commit/fb1c3592e698cb4937040c649898e1f685531759))
+* **k8s:** variables de auditoría y egress explícito hacia admin-bff ([6df8b30](https://github.com/josepanz/konnectere-crm-bff/commit/6df8b309d675f0ac3fbb42229734de673c5179c0))
+
+### Bug Fixes
+
+* **audit:** exceptuar /internal del CSRF global y motivo ASCII en el test ([60b178d](https://github.com/josepanz/konnectere-crm-bff/commit/60b178d129c45f1014d3aa35add967cbdcb72e06))
+
+## [1.4.0-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.4...v1.4.0-beta.1) (2026-12-13)
+
+### Features
+
+* **audit:** auditPrisma, DataAuditModule, relay, outbox y job de anclaje opcionales ([abe6581](https://github.com/josepanz/konnectere-crm-bff/commit/abe6581f22d8e26e7d13b9f69bfe8a6a94d71a0f))
+* **db:** migración de auditoría de datos para el dominio CRM ([fb1c359](https://github.com/josepanz/konnectere-crm-bff/commit/fb1c3592e698cb4937040c649898e1f685531759))
+* **k8s:** variables de auditoría y egress explícito hacia admin-bff ([6df8b30](https://github.com/josepanz/konnectere-crm-bff/commit/6df8b309d675f0ac3fbb42229734de673c5179c0))
+
+### Bug Fixes
+
+* **audit:** exceptuar /internal del CSRF global y motivo ASCII en el test ([60b178d](https://github.com/josepanz/konnectere-crm-bff/commit/60b178d129c45f1014d3aa35add967cbdcb72e06))
+
 ## [1.3.4](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.3...v1.3.4) (2026-12-13)
 
 ### Bug Fixes
