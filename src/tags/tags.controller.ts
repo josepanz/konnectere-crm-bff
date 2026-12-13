@@ -9,15 +9,28 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
+  Res,
 } from '@nestjs/common';
-import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import { z } from 'zod';
+import { paginate, parseSort } from '../common/pagination.js';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
 import { parseOrBadRequest } from '../common/zod.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { Prisma, type Tag } from '../generated/prisma/client.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+/** Tope del modo compatible (sin `limit`/`cursor`): el picker de etiquetas lee todo en una llamada. */
+const LEGACY_LIMIT = 500;
+
+const tagListQuery = z.object({
+  cursor: z.string().max(600).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  q: z.string().trim().max(100).optional(),
+});
 
 const createTagSchema = z
   .object({
@@ -41,8 +54,31 @@ export class TagsController {
 
   @Get()
   @RequirePermissions('crm:contacts.read', 'crm:companies.read', 'crm:deals.read')
-  list() {
-    return this.prisma.tag.findMany({ orderBy: { name: 'asc' }, take: 500 });
+  @ApiOperation({
+    summary:
+      'Listar etiquetas. Con `limit`/`cursor`: `{ items, nextCursor }`. Sin ellos: arreglo (hasta 500) y header `X-Next-Cursor` si hay más',
+  })
+  async list(@Query() query: unknown, @Res({ passthrough: true }) res: Response) {
+    const input = parseOrBadRequest(tagListQuery, query);
+    const paged = input.limit !== undefined || input.cursor !== undefined;
+    const filters: Prisma.TagWhereInput = input.q
+      ? { name: { contains: input.q, mode: 'insensitive' } }
+      : {};
+    const page = await paginate<Tag, Prisma.TagWhereInput>({
+      limit: input.limit ?? LEGACY_LIMIT,
+      cursor: input.cursor,
+      sort: parseSort('name', { name: 'string' }, { field: 'name', dir: 'asc' }),
+      find: ({ after, orderBy, take }) =>
+        this.prisma.tag.findMany({
+          where: after ? { AND: [filters, after] } : filters,
+          orderBy,
+          take,
+        }),
+    });
+    if (paged) return page;
+    // Compatibilidad: arreglo plano; el aviso de que hay más va en un header.
+    if (page.nextCursor) res.setHeader('X-Next-Cursor', page.nextCursor);
+    return page.items;
   }
 
   @Post()

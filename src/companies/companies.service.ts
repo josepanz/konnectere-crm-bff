@@ -101,10 +101,10 @@ export class CompaniesService {
     return company;
   }
 
-  async remove(ctx: Ctx, id: string, expected?: number): Promise<void> {
+  async remove(ctx: Ctx, id: string, expected: number): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const result = await tx.company.updateMany({
-        where: { id, deletedAt: null, ...(expected === undefined ? {} : { version: expected }) },
+        where: { id, deletedAt: null, version: expected },
         data: { deletedAt: new Date(), updatedBy: ctx.userId, version: { increment: 1 } },
       });
       if (result.count === 0) {
