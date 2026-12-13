@@ -1,3 +1,9 @@
+## [1.3.4-beta.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.4-beta.1...v1.3.4-beta.2) (2026-12-13)
+
+### Bug Fixes
+
+* **k8s:** configuracion de produccion explicita (notifier, purgas y claves M2M) ([ecd9721](https://github.com/josepanz/konnectere-crm-bff/commit/ecd9721837ae12a3980b305b7a43279d9ff05751))
+
 ## [1.3.4-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.3.3...v1.3.4-beta.1) (2026-12-13)
 
 ### Bug Fixes
