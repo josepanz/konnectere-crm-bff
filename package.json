@@ -1,6 +1,6 @@
 {
   "name": "konnectere-crm-bff",
-  "version": "1.3.3-next.1",
+  "version": "1.3.3",
   "private": true,
   "description": "konnectere: BFF del dominio de ejemplo CRM (empresas, contactos, deals, actividades)",
   "license": "MIT",
