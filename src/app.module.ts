@@ -8,7 +8,6 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { TerminusModule } from '@nestjs/terminus';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import {
-  CsrfGuard,
   DataAuditModule,
   dataAuditConfigFromEnv,
   PermissionsGuard,
@@ -27,6 +26,7 @@ import {
   AuditAnchorJob,
 } from './audit/audit-anchor.job.js';
 import { APP_CONFIG, type AppConfig, loadConfig } from './config/app-config.js';
+import { CsrfGuardExceptInternal } from './common/csrf-except-internal.guard.js';
 import { CompaniesModule } from './companies/companies.module.js';
 import { ContactsModule } from './contacts/contacts.module.js';
 import { CoreModule } from './core/core.module.js';
@@ -83,7 +83,7 @@ export class AppModule implements NestModule {
         // Orden: rate limit -> sesión -> CSRF (métodos no seguros) -> permisos del handler.
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_GUARD, useClass: SessionGuard },
-        { provide: APP_GUARD, useClass: CsrfGuard },
+        { provide: APP_GUARD, useClass: CsrfGuardExceptInternal },
         { provide: APP_GUARD, useClass: PermissionsGuard },
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
       ],

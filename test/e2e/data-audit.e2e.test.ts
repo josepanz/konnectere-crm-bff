@@ -70,7 +70,7 @@ describe('auditoría de datos (auditPrisma + trigger)', () => {
     await a
       .patch(`/contacts/${id}`)
       .set('X-Request-Id', 'trace-update-0001')
-      .set('X-Change-Reason', 'corrección de nombre')
+      .set('X-Change-Reason', 'correccion de nombre')
       .send({ name: 'Ana María', version: created.body.version })
       .expect(200);
     await a
@@ -94,7 +94,7 @@ describe('auditoría de datos (auditPrisma + trigger)', () => {
     });
     expect(rows[0]?.ip).toMatch(/\.x$|::$/);
     expect(rows[1]).toMatchObject({
-      reason: 'corrección de nombre',
+      reason: 'correccion de nombre',
       trace_id: 'trace-update-0001',
     });
     expect(rows[1]?.changed_columns).toContain('name');
@@ -182,6 +182,18 @@ describe('auditoría de datos (auditPrisma + trigger)', () => {
       outcome: 'denied',
       actor: 'user:user-viewer',
     });
+  });
+});
+
+describe('CSRF y rutas internas', () => {
+  it('las mutaciones normales siguen exigiendo CSRF; /internal es M2M y no lo exige', async () => {
+    await h
+      .anonymous()
+      .post('/api/crm/v1/companies')
+      .set('Cookie', admin.cookie)
+      .send({ name: 'X' })
+      .expect(403);
+    await h.anonymous().post('/api/crm/v1/internal/data-audit/verify').send({}).expect(401);
   });
 });
 
