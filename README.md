@@ -13,6 +13,8 @@ que muestra cómo construir un módulo de negocio (ERP/CRM) sobre la plataforma;
 > (cookie `knx_sid` + CSRF), per-handler permissions, optimistic concurrency (`If-Match`/`version` -> 409), cursor
 > pagination, streaming CSV import/export, optional notifier/audit integrations behind ports with an outbox.
 
+> **Guía técnica completa** (endpoints, configuración, implementación, diagramas y troubleshooting): [`docs/guide/README.md`](./docs/guide/README.md).
+
 ## Arquitectura
 
 ```mermaid
