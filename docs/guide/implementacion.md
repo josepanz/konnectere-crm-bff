@@ -77,11 +77,11 @@ Puerto del host `3003` → contenedor `3000`.
 ```bash
 pnpm lint
 pnpm typecheck
-pnpm test                                                # unit, integración y e2e con cobertura
+pnpm test                                                # unit y e2e (Postgres real) con cobertura
 pnpm exec vitest run --project e2e test/e2e/crm.e2e.test.ts
 ```
 
-`test/support/harness.ts` levanta la app con fakes (Redis en memoria, usuarios con permisos a medida con `h.user(...)` y `h.as(user)`). La suite e2e cubre CSRF, permisos, concurrencia optimista, import y export CSV, pipelines y KPIs.
+`test/support/harness.ts` levanta la app con fakes (Redis en memoria, usuarios con permisos a medida con `h.user(...)` y `h.as(user)`). Los e2e necesitan Postgres (`TEST_DATABASE_URL`; el `globalSetup` crea la base y aplica las migraciones, incluida la de auditoría); en CI corren contra el service container del job `verify`. La suite e2e cubre CSRF, permisos, concurrencia optimista, import y export CSV, pipelines y KPIs.
 
 ---
 
@@ -292,3 +292,48 @@ pnpm lint && pnpm typecheck
 ```
 
 Antes del PR: agregar el endpoint a `docs/guide/endpoints.md` (índice, sección y conteo) y usar un commit `feat:` (Conventional Commits).
+
+---
+
+## 7. Auditoría: activar, probar y operar
+
+Variables, tablas y evento: [configuracion.md sección 11](./configuracion.md#11-auditoría-de-datos-y-eventos-opcional).
+
+### 7.1 Cómo está cableado
+
+```mermaid
+flowchart LR
+  REQ[Request mutante] --> INT[DataAuditInterceptor: actor, motivo, traza, IP, UA]
+  INT --> SVC[Servicios]
+  SVC --> PRISMA["PrismaService = auditPrisma(PrismaClient): set_config knx.* en la transacción"]
+  PRISMA --> TRG[Trigger fn_knx_data_audit]
+  TRG --> LOG[(data_audit_log)]
+  GRD[PermissionsGuard 403] --> OBX[(audit_event_outbox)]
+  LOG --> RLY[DataAuditRelay]
+  OBX --> DSP[AuditEventDispatcher]
+  RLY --> ADM[admin-bff /internal/data-changes]
+  DSP --> ADM2[admin-bff /internal/audit-events]
+```
+
+- `PrismaService` se construye con `createPrismaService(databaseUrl)` (`src/prisma/prisma.service.ts`, desde `CoreModule`) y devuelve el cliente extendido con `auditPrisma`: todos los servicios usan el cliente auditado, incluidas sus `$transaction` interactivas.
+- `DataAuditModule.forRoot({ clientToken: PrismaService, ... })` va después de `SessionModule` y es global: el `PermissionsGuard` recibe el sink de eventos sin cambios.
+- Los jobs fuera de una request (p. ej. el aviso de vencidas) escriben como `system:<application_name>`; para atribuirlos, `withAuditContext(prisma, { actor: 'job:overdue', source: 'job' }, (tx) => ...)`.
+- **Las operaciones de modelo de Prisma son perezosas**: se ejecutan al hacer `await`. Dentro de un servicio bajo el interceptor el contexto se aplica; si se devuelve una `PrismaPromise` sin esperar desde un callback de `runWithAuditContext`, se ejecuta fuera del contexto. Usar `async () => await prisma.x.update(...)`.
+
+### 7.2 Activar en un ambiente
+
+1. Aplicar la migración `*_data_audit` (`pnpm db:migrate`; en Kubernetes la corre el Job). Es aditiva y compatible con la versión anterior.
+2. `DATA_AUDIT_ENABLED=true`, `AUDIT_SOURCE_ID=crm-bff` y `SERVICE_API_KEYS` con la clave de admin-bff (ya en el ConfigMap/Secret de ejemplo).
+3. Para centralizar: en admin-bff, hash de una clave con id `crm-bff` en su `SERVICE_API_KEYS`; la clave en claro en el Secret (`DATA_AUDIT_RELAY_API_KEY`, `AUDIT_EVENTS_API_KEY`); `DATA_AUDIT_RELAY_*` y `AUDIT_EVENTS_*` del ConfigMap. Sin clave, admin-bff responde 401 y el relay/outbox reintentan con backoff.
+4. La NetworkPolicy ya permite el egress a admin-bff (puerto 3000).
+5. Comprobar: `curl -H "X-Api-Key: $KEY" "$BASE/api/crm/v1/internal/data-audit?table=contact&limit=5"` y `curl -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' -d '{}' "$BASE/api/crm/v1/internal/data-audit/verify"` (`ok: true`).
+
+### 7.3 Auditar una tabla nueva
+
+1. `pnpm exec knx-audit fields` y copiar los campos al `model` (en este repo `created_at`/`created_by` van como `auditCreatedAt`/`auditCreatedBy` con `@map`, porque el modelo ya tiene `createdAt`/`createdBy`).
+2. Generar la migración con `knx-audit migration --tables <tabla> --volatile <tabla>=updatedAt` (los nombres de columna son los de la base, camelCase en este repo). En Windows el binario no imprime ni escribe (compara mal la URL del módulo): invocar `runCli` desde `node -e "import('./node_modules/@konnectere/bff-kit/dist/cli.js').then(m => process.stdout.write(m.runCli([...])))"`.
+3. `pnpm exec prisma format`, `pnpm typecheck`, `pnpm db:migrate` y un caso en `test/e2e/data-audit.e2e.test.ts`.
+
+### 7.4 Pruebas
+
+`test/e2e/data-audit.e2e.test.ts` corre contra **Prisma 7 y Postgres reales**: create/update/borrado lógico por HTTP dejan actor, motivo, traza, IP y user-agent; las transacciones interactivas de los servicios comparten transacción; las escrituras sin contexto quedan como `system:`; los endpoints internos M2M (listado, historial, verify) y `PERMISSION_DENIED` en el outbox; y con `DATA_AUDIT_ENABLED=false` no se monta nada.
