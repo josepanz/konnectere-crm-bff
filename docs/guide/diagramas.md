@@ -69,7 +69,7 @@ sequenceDiagram
     end
 ```
 
-Un escaneo independiente (`OVERDUE_SCAN_SECONDS`) inserta una notificación por cada actividad vencida no automática, marcando `overdueNotifiedAt` para no repetirla.
+Un escaneo independiente (`OVERDUE_SCAN_SECONDS`) emite `crm.activity.overdue` (outbox `EVENT`) por cada actividad vencida no automática, marcando `overdueNotifiedAt` para no repetirla.
 
 ## 3. Importación CSV en streaming
 

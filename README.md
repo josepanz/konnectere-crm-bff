@@ -22,7 +22,7 @@ flowchart LR
   Browser -->|cookie knx_sid + X-CSRF-Token| CRM[crm-bff :3003 /api/crm/v1]
   CRM -->|lee sesión| Redis[(Redis knx:sess)]
   CRM --> PG[(Postgres konnectere_crm)]
-  CRM -. NotifierPort / outbox .-> Content[servicio de contenido /internal/messages]
+  CRM -. EventsPort / outbox .-> Content[motor de reglas de content /internal/events]
   CRM -. AuditPort / outbox .-> Admin[servicio de administración /internal/audit-events]
   Auth[auth-bff :3001] -->|escribe sesión| Redis
 ```
@@ -104,15 +104,15 @@ El rol `crm-manager` los incluye todos; `crm-viewer` sólo tiene lectura (`conta
 
 ## Integraciones opcionales (puertos)
 
-| Puerto         | Adaptadores           | Dispara                                                             | Destino                                                  |
-| -------------- | --------------------- | ------------------------------------------------------------------- | -------------------------------------------------------- |
-| `NotifierPort` | `none`, `log`, `http` | deal asignado a otro usuario; actividad vencida (escaneo periódico) | `POST /api/content/v1/internal/messages` (canal `inbox`) |
-| `AuditPort`    | `none`, `log`, `http` | toda escritura de negocio                                           | `POST /api/admin/v1/internal/audit-events`               |
+| Puerto       | Adaptadores           | Dispara                                                                                                  | Destino                                                                                                                                             |
+| ------------ | --------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EventsPort` | `none`, `log`, `http` | eventos `crm.*` (deal creado/asignado/etapa/ganado/perdido, actividad asignada/vencida, contacto creado) | `PUT /internal/events/definitions` (al arrancar) y `POST /internal/events/emit` de content: las reglas de content-web deciden a quién y cómo avisar |
+| `AuditPort`  | `none`, `log`, `http` | toda escritura de negocio                                                                                | `POST /api/admin/v1/internal/audit-events`                                                                                                          |
 
 Nunca rompen la operación de negocio. Con `http`, cada evento se guarda en la tabla `outbox_event` y se intenta de inmediato;
 si falla (red, timeout, 5xx, 408/429) queda `PENDING` con backoff exponencial (30 s x 2^n, tope 1 h) y un worker lo reintenta
 (`OUTBOX_POLL_SECONDS`) bajo `pg_try_advisory_xact_lock`, de modo que sólo una réplica procesa. Un 4xx de contrato o superar
-`OUTBOX_MAX_ATTEMPTS` lo deja `DEAD`. Cada entrega lleva `X-Api-Key`, `Idempotency-Key` (determinística en notificaciones),
+`OUTBOX_MAX_ATTEMPTS` lo deja `DEAD`. Cada entrega lleva `X-Api-Key`, `Idempotency-Key` (estable por hecho de negocio en los eventos),
 `X-Source-Service: crm` y `X-Request-Id`. Las claves de dev (DEV-ONLY) de `NOTIFIER_API_KEY` y `AUDIT_API_KEY` están en `.env.template`; sus hashes SHA-256 (id `crm`) en `SERVICE_API_KEYS` de los `.env.template` de konnectere-content y konnectere-admin-bff.
 
 Smoke contra los servicios reales (2026-12-12, content y admin-bff levantados con su `.env.template`): crear un deal asignado a otro usuario genera la notificación `inbox` en content (visible en el ledger con `reference`) y un `audit_event` `crm.deal.create` (source `crm`) en admin-bff; con content caído la operación responde 201 (~0,7 s) y el evento queda `PENDING` (`attempts=1`), y al volver content el worker lo entrega y pasa a `SENT` (`attempts=2`). Una clave inválida da 401 y el evento queda `DEAD`. Cuerpo de auditoría: `{ actor:{userId,provider}, action, resource:{type,id}, module:'crm', outcome, metadata?, requestId, occurredAt }`.
@@ -126,7 +126,7 @@ Smoke contra los servicios reales (2026-12-12, content y admin-bff levantados co
 | Sesión      | `SESSION_STRATEGY` (`redis`\|`jwt`), `REDIS_URL`, `SESSION_JWT_KEYS`, `SESSION_JWT_ACTIVE_KID`, `SESSION_JWT_MAX_BYTES` (iguales a los del auth-bff) |
 | Rate limit  | `RATE_LIMIT_TTL_SECONDS`, `RATE_LIMIT_MAX`                                                                                                           |
 | Import      | `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS`, `IMPORT_MAX_REPORTED_ERRORS`                                                                                  |
-| Notifier    | `NOTIFIER_ADAPTER` (`none`\|`log`\|`http`), `NOTIFIER_URL`, `NOTIFIER_API_KEY`, `NOTIFIER_APP_URL`                                                   |
+| Eventos     | `NOTIFIER_ADAPTER` (`none`\|`log`\|`http`), `NOTIFIER_URL`, `NOTIFIER_API_KEY`, `CONTENT_EVENTS_ENABLED`, `CONTENT_EVENTS_URL`                       |
 | Auditoría   | `AUDIT_ADAPTER`, `AUDIT_URL`, `AUDIT_API_KEY`                                                                                                        |
 | Integración | `INTEGRATION_TIMEOUT_MS`, `OUTBOX_POLL_SECONDS` (0 = sin worker), `OUTBOX_MAX_ATTEMPTS`, `OVERDUE_SCAN_SECONDS` (0 = sin escaneo)                    |
 

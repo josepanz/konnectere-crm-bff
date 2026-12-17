@@ -47,26 +47,31 @@ Mismo criterio que admin: debe coincidir con `konnectere-auth-bff` (misma estrat
 | `IMPORT_MAX_ROWS`            | int > 0 | `20000`           | no   | Tope de filas por importación. Por encima: **413**.                      | `IMPORT_MAX_ROWS=20000`          |
 | `IMPORT_MAX_REPORTED_ERRORS` | int > 0 | `200`             | no   | Errores de fila incluidos en el reporte (el conteo `failed` es el real). | `IMPORT_MAX_REPORTED_ERRORS=200` |
 
-## 6. Integraciones salientes (notifier y auditoría)
+## 6. Integraciones salientes (eventos hacia content y auditoría)
 
-Dos puertos: **notifier** (notificaciones in-app a usuarios) y **audit** (eventos de auditoría). Cada uno elige adaptador con su variable `*_ADAPTER`.
+Dos puertos: **eventos** (el CRM emite hechos de negocio al motor de reglas de content, que decide a quién avisar; ver [implementación §8](./implementacion.md#8-eventos-de-negocio-y-motor-de-reglas-de-content)) y **audit** (eventos de auditoría). La conexión con content se configura con las variables históricas `NOTIFIER_*` (misma URL y misma clave M2M).
 
-| Variable                 | Tipo                      | Default                 | Req.                 | Descripción                                                                    | Ejemplo                                                               |
-| ------------------------ | ------------------------- | ----------------------- | -------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `NOTIFIER_ADAPTER`       | `none` \| `log` \| `http` | `log`                   | no                   | `none`: descarta. `log`: escribe en el log. `http`: `POST` a content.          | `NOTIFIER_ADAPTER=http`                                               |
-| `NOTIFIER_URL`           | URL                       | —                       | condicional (`http`) | Endpoint **completo** de content: `<origen>/api/content/v1/internal/messages`. | `NOTIFIER_URL=http://localhost:3004/api/content/v1/internal/messages` |
-| `NOTIFIER_API_KEY`       | string                    | —                       | condicional (`http`) | Clave M2M en claro que content tiene hasheada.                                 | `NOTIFIER_API_KEY=<CLAVE_DE_SERVICIO>`                                |
-| `NOTIFIER_APP_URL`       | URL                       | `http://localhost:5173` | no                   | Base para los `link` de las notificaciones (`/deals/<id>`).                    | `NOTIFIER_APP_URL=http://localhost:5173`                              |
-| `AUDIT_ADAPTER`          | `none` \| `log` \| `http` | `log`                   | no                   | `http`: `POST` a admin.                                                        | `AUDIT_ADAPTER=http`                                                  |
-| `AUDIT_URL`              | URL                       | —                       | condicional (`http`) | Endpoint **completo** de admin: `<origen>/api/admin/v1/internal/audit-events`. | `AUDIT_URL=http://localhost:3002/api/admin/v1/internal/audit-events`  |
-| `AUDIT_API_KEY`          | string                    | —                       | condicional (`http`) | Clave M2M en claro que admin tiene hasheada con el id `crm`.                   | `AUDIT_API_KEY=<CLAVE_DE_SERVICIO>`                                   |
-| `INTEGRATION_TIMEOUT_MS` | int > 0                   | `3000`                  | no                   | Timeout de cada entrega HTTP.                                                  | `INTEGRATION_TIMEOUT_MS=3000`                                         |
+| Variable                 | Tipo                      | Default                    | Req.                 | Descripción                                                                                                              | Ejemplo                                                               |
+| ------------------------ | ------------------------- | -------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `NOTIFIER_ADAPTER`       | `none` \| `log` \| `http` | `log`                      | no                   | `none`: descarta. `log`: escribe en el log. `http`: `PUT/POST` a content.                                                | `NOTIFIER_ADAPTER=http`                                               |
+| `NOTIFIER_URL`           | URL                       | —                          | condicional (`http`) | URL de content terminada en `/internal/messages` (de ahí se deriva la base `<origen>/api/content/v1`).                   | `NOTIFIER_URL=http://localhost:3004/api/content/v1/internal/messages` |
+| `NOTIFIER_API_KEY`       | string                    | —                          | condicional (`http`) | Clave M2M en claro que content tiene hasheada.                                                                           | `NOTIFIER_API_KEY=<CLAVE_DE_SERVICIO>`                                |
+| `CONTENT_EVENTS_ENABLED` | boolean                   | `true`                     | no                   | `false`: no declara ni emite eventos (el CRM no avisa nada). Con `true` rige `NOTIFIER_ADAPTER`.                         | `CONTENT_EVENTS_ENABLED=true`                                         |
+| `CONTENT_EVENTS_URL`     | URL                       | derivada de `NOTIFIER_URL` | no                   | Base de la API de content (`<origen>/api/content/v1`). Obligatoria si `NOTIFIER_URL` no termina en `/internal/messages`. | `CONTENT_EVENTS_URL=http://localhost:3004/api/content/v1`             |
+| `AUDIT_ADAPTER`          | `none` \| `log` \| `http` | `log`                      | no                   | `http`: `POST` a admin.                                                                                                  | `AUDIT_ADAPTER=http`                                                  |
+| `AUDIT_URL`              | URL                       | —                          | condicional (`http`) | Endpoint **completo** de admin: `<origen>/api/admin/v1/internal/audit-events`.                                           | `AUDIT_URL=http://localhost:3002/api/admin/v1/internal/audit-events`  |
+| `AUDIT_API_KEY`          | string                    | —                          | condicional (`http`) | Clave M2M en claro que admin tiene hasheada con el id `crm`.                                                             | `AUDIT_API_KEY=<CLAVE_DE_SERVICIO>`                                   |
+| `INTEGRATION_TIMEOUT_MS` | int > 0                   | `3000`                     | no                   | Timeout de cada entrega HTTP.                                                                                            | `INTEGRATION_TIMEOUT_MS=3000`                                         |
 
 Si `*_ADAPTER=http` y falta la URL o la clave: `NOTIFIER_ADAPTER=http requiere NOTIFIER_URL y NOTIFIER_API_KEY` (idem `AUDIT_`).
 
+**`NOTIFIER_APP_URL` se retiró**: los enlaces a pantallas (`/crm/deals/{{resource.id}}`) los define la acción de cada regla en content-web. La variable, si sigue puesta, se ignora.
+
+**Alias de fuente en content.** El `source` de los eventos es el id M2M del CRM en `SERVICE_API_KEYS` de content (`crm-bff` en k8s). Para que emita y declare `crm.*`, content necesita `EVENT_SOURCE_ALIASES=crm-bff=crm` (con el id `crm`, que usa `.env.template`, no hace falta alias).
+
 ## 7. Outbox y tareas programadas
 
-Las entregas de notificación y auditoría se escriben primero en la tabla `outbox_event` (dentro de la misma operación) y un worker las envía con reintentos y backoff. Un advisory lock de Postgres evita que dos réplicas procesen el mismo lote.
+Las entregas de eventos (`EVENT`) y auditoría se escriben primero en la tabla `outbox_event` (dentro de la misma operación) y un worker las envía con reintentos y backoff. Un advisory lock de Postgres evita que dos réplicas procesen el mismo lote.
 
 | Variable                     | Tipo    | Default | Req. | Descripción                                                                                                                       | Ejemplo                         |
 | ---------------------------- | ------- | ------- | ---- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
@@ -90,7 +95,7 @@ REDIS_URL=redis://localhost:6379
 NOTIFIER_ADAPTER=http
 NOTIFIER_URL=http://localhost:3004/api/content/v1/internal/messages
 NOTIFIER_API_KEY=<CLAVE_DE_SERVICIO>
-NOTIFIER_APP_URL=http://localhost:5173
+CONTENT_EVENTS_ENABLED=true
 AUDIT_ADAPTER=http
 AUDIT_URL=http://localhost:3002/api/admin/v1/internal/audit-events
 AUDIT_API_KEY=<CLAVE_DE_SERVICIO>
@@ -98,13 +103,13 @@ AUDIT_API_KEY=<CLAVE_DE_SERVICIO>
 
 ## 9. Adaptadores y puntos de extensión
 
-| Punto        | Opciones              | Destino                                                        | Notas                                                                                                                               |
-| ------------ | --------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Notifier** | `none`, `log`, `http` | `konnectere-content` `POST /internal/messages` (canal `inbox`) | Idempotencia por clave determinística (`crm.deal-assigned:<id>:<versión>`). Cabeceras: `x-source-service: crm`, `x-user-reference`. |
-| **Audit**    | `none`, `log`, `http` | `konnectere-admin-bff` `POST /internal/audit-events`           | Idempotente por `Idempotency-Key`. Eventos `crm.<entidad>.<acción>`.                                                                |
-| **Sesión**   | `redis`, `jwt`        | Mismo store que auth-bff                                       | —                                                                                                                                   |
-| **IdP**      | —                     | No aplica: el CRM sólo lee la sesión.                          | —                                                                                                                                   |
-| **FCM**      | —                     | No aplica a este BFF.                                          | —                                                                                                                                   |
+| Punto       | Opciones              | Destino                                                                                | Notas                                                                                                               |
+| ----------- | --------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Eventos** | `none`, `log`, `http` | `konnectere-content` `PUT /internal/events/definitions` y `POST /internal/events/emit` | Idempotencia por `Idempotency-Key` = `<evento>:<id>:<versión>`. Cabeceras: `x-source-service: crm`, `x-request-id`. |
+| **Audit**   | `none`, `log`, `http` | `konnectere-admin-bff` `POST /internal/audit-events`                                   | Idempotente por `Idempotency-Key`. Eventos `crm.<entidad>.<acción>`.                                                |
+| **Sesión**  | `redis`, `jwt`        | Mismo store que auth-bff                                                               | —                                                                                                                   |
+| **IdP**     | —                     | No aplica: el CRM sólo lee la sesión.                                                  | —                                                                                                                   |
+| **FCM**     | —                     | No aplica a este BFF.                                                                  | —                                                                                                                   |
 
 Política de reintentos del adaptador HTTP: los 5xx, errores de red, `401`, `403`, `404`, `408` y `429` son reintentables (401/403/404 suelen ser URL o API key mal configuradas: el evento espera con backoff hasta `OUTBOX_MAX_ATTEMPTS` y se entrega cuando se corrige); el resto de 4xx son permanentes (la fila pasa a `DEAD` sin reintentos).
 
