@@ -36,8 +36,11 @@ enum ActivityType {
 }
 
 enum OutboxKind {
+  /// Histórico: avisos directos a `/internal/messages` (reemplazados por EVENT; las filas viejas se descartan).
   NOTIFICATION
   AUDIT
+  /// Evento de negocio para el motor de reglas de content (`POST /internal/events/emit`).
+  EVENT
 }
 
 enum OutboxStatus {
@@ -285,7 +288,7 @@ model Activity {
   @@map("activity")
 }
 
-/// Cola de salida (outbox) de las integraciones opcionales (notificaciones y auditoría) por HTTP.
+/// Cola de salida (outbox) de las integraciones opcionales (eventos de negocio para el motor de reglas y auditoría) por HTTP.
 model OutboxEvent {
   id             String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
   kind           OutboxKind
