@@ -24,7 +24,10 @@ export class IntegrationsScheduler implements OnApplicationBootstrap, OnApplicat
 
   onApplicationBootstrap(): void {
     const { outboxPollMs, outboxPurgeMs, overdueScanMs } = this.config.integrations;
-    if (outboxPollMs > 0) this.every(outboxPollMs, () => this.service.processOutbox());
+    if (outboxPollMs > 0) {
+      this.every(outboxPollMs, () => this.service.processOutbox());
+      this.every(outboxPollMs, () => this.service.processEventOutbox());
+    }
     if (outboxPurgeMs > 0) this.every(outboxPurgeMs, () => this.service.purgeOutbox());
     // Declaración de eventos best-effort: no bloquea el arranque (reintenta en segundo plano con backoff).
     void this.service.declareEvents({ signal: this.shutdown.signal });

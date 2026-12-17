@@ -12,8 +12,13 @@ import {
   EventsPort,
   type AuditEvent,
   type EventEmission,
+  type LegacyNotification,
 } from './ports.js';
 
+/**
+ * `AUDIT` y `NOTIFICATION` viven en `outbox_event` (tabla compartida con las réplicas anteriores); `EVENT` vive en
+ * `event_outbox`, que las réplicas anteriores no leen. `NOTIFICATION` es histórico (deprecado): ya no se crea.
+ */
 type OutboxKind = 'AUDIT' | 'EVENT' | 'NOTIFICATION';
 
 /** Pedido de emisión: el CRM sólo informa el hecho y su contexto; las reglas de content deciden a quién avisar. */
@@ -28,6 +33,7 @@ export interface EmitInput {
 const OUTBOX_LOCK = 7301;
 const OVERDUE_LOCK = 7302;
 const PURGE_LOCK = 7303;
+const EVENT_OUTBOX_LOCK = 7304;
 const DAY_MS = 86_400_000;
 const BATCH = 50;
 
@@ -40,6 +46,18 @@ interface OutboxRow {
 }
 
 type Db = PrismaService | Prisma.TransactionClient;
+
+/** Superficie común de `outbox_event` y `event_outbox` (mismas columnas de cola). */
+interface BoxDelegate {
+  create(args: { data: Record<string, unknown> }): Promise<OutboxRow>;
+  update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>;
+  findMany(args: Record<string, unknown>): Promise<OutboxRow[]>;
+  deleteMany(args: { where: Record<string, unknown> }): Promise<{ count: number }>;
+}
+
+function box(db: Db, kind: OutboxKind): BoxDelegate {
+  return (kind === 'EVENT' ? db.eventOutbox : db.outboxEvent) as unknown as BoxDelegate;
+}
 
 /**
  * Punto único de las integraciones opcionales. **Nunca lanza**: un destino caído sólo genera un warn y, con el
@@ -165,10 +183,10 @@ export class IntegrationsService {
         await send();
         return;
       }
-      const row = await this.prisma.outboxEvent.create({
-        data: { kind, payload, idempotencyKey: key },
+      const row = await box(this.prisma, kind).create({
+        data: { ...(kind === 'EVENT' ? {} : { kind }), payload, idempotencyKey: key },
       });
-      const task = this.attempt(this.prisma, { ...row, payload: row.payload });
+      const task = this.attempt(this.prisma, { ...row, kind, payload: row.payload });
       this.pending.add(task);
       void task.finally(() => this.pending.delete(task));
     } catch (error) {
@@ -181,7 +199,7 @@ export class IntegrationsService {
   private async attempt(db: Db, row: OutboxRow): Promise<void> {
     try {
       await this.deliver(row);
-      await db.outboxEvent.update({
+      await box(db, row.kind).update({
         where: { id: row.id },
         data: { status: 'SENT', sentAt: new Date(), attempts: { increment: 1 }, lastError: null },
       });
@@ -193,7 +211,7 @@ export class IntegrationsService {
         `entrega ${row.kind} ${row.idempotencyKey} falló (${attempts}): ${describe(error)}${dead ? ' [descartada]' : ''}`,
       );
       try {
-        await db.outboxEvent.update({
+        await box(db, row.kind).update({
           where: { id: row.id },
           data: {
             attempts,
@@ -212,43 +230,56 @@ export class IntegrationsService {
     if (row.kind === 'EVENT') {
       await this.events.emit(row.payload as unknown as EventEmission);
     } else if (row.kind === 'NOTIFICATION') {
-      // Histórico: los avisos directos a /internal/messages se reemplazaron por eventos (EVENT).
-      throw new DeliveryError('kind NOTIFICATION retirado', true);
+      // DEPRECADO: sólo drena filas `NOTIFICATION` creadas por versiones anteriores (avisos directos a
+      // /internal/messages). Ya no se crean; se puede retirar cuando `outbox_event` no tenga ninguna pendiente.
+      await this.events.sendLegacyNotification(row.payload as unknown as LegacyNotification);
     } else {
       await this.auditPort.record(row.payload as unknown as AuditEvent, row.idempotencyKey);
     }
   }
 
-  /** Reintenta lo pendiente y vencido. Un único proceso a la vez (advisory lock). Devuelve cuántas filas procesó. */
-  async processOutbox(now: Date = new Date()): Promise<number> {
-    return this.withLock(OUTBOX_LOCK, async (tx) => {
-      const rows = await tx.outboxEvent.findMany({
+  /** Reintenta lo pendiente y vencido de `outbox_event` (auditoría y avisos históricos). Devuelve cuántas filas procesó. */
+  processOutbox(now: Date = new Date()): Promise<number> {
+    return this.drain(OUTBOX_LOCK, undefined, now);
+  }
+
+  /** Reintenta los eventos del motor de reglas (`event_outbox`, lock propio). Devuelve cuántas filas procesó. */
+  processEventOutbox(now: Date = new Date()): Promise<number> {
+    return this.drain(EVENT_OUTBOX_LOCK, 'EVENT', now);
+  }
+
+  /** Un único proceso a la vez por cola (advisory lock). */
+  private drain(lock: number, kind: OutboxKind | undefined, now: Date): Promise<number> {
+    return this.withLock(lock, async (tx) => {
+      const rows = await box(tx, kind ?? 'AUDIT').findMany({
         where: { status: 'PENDING', nextAttemptAt: { lte: now } },
         orderBy: { nextAttemptAt: 'asc' },
         take: BATCH,
       });
-      for (const row of rows) await this.attempt(tx, row);
+      for (const row of rows) {
+        await this.attempt(tx, kind ? { ...row, kind } : row);
+      }
       return rows.length;
     });
   }
 
-  /** Purga las filas SENT y DEAD más viejas que la retención configurada. Devuelve cuántas borró. */
+  /** Purga las filas SENT y DEAD (de ambas colas) más viejas que la retención configurada. Devuelve cuántas borró. */
   async purgeOutbox(now: Date = new Date()): Promise<number> {
     const { outboxSentRetentionDays: sent, outboxDeadRetentionDays: dead } =
       this.config.integrations;
     return this.withLock(PURGE_LOCK, async (tx) => {
       let total = 0;
-      if (sent > 0) {
-        const cutoff = new Date(now.getTime() - sent * DAY_MS);
-        total += (
-          await tx.outboxEvent.deleteMany({ where: { status: 'SENT', createdAt: { lt: cutoff } } })
-        ).count;
-      }
-      if (dead > 0) {
-        const cutoff = new Date(now.getTime() - dead * DAY_MS);
-        total += (
-          await tx.outboxEvent.deleteMany({ where: { status: 'DEAD', createdAt: { lt: cutoff } } })
-        ).count;
+      for (const kind of ['AUDIT', 'EVENT'] as const) {
+        for (const [status, days] of [
+          ['SENT', sent],
+          ['DEAD', dead],
+        ] as const) {
+          if (days <= 0) continue;
+          const cutoff = new Date(now.getTime() - days * DAY_MS);
+          total += (
+            await box(tx, kind).deleteMany({ where: { status, createdAt: { lt: cutoff } } })
+          ).count;
+        }
       }
       return total;
     });

@@ -32,6 +32,21 @@ export interface EventEmission {
   requestId?: string;
 }
 
+/**
+ * DEPRECADO. Aviso directo a `POST /internal/messages` tal como lo encolaban las versiones anteriores del CRM.
+ * Sólo se usa para drenar filas `NOTIFICATION` que hayan quedado pendientes en `outbox_event` al desplegar.
+ */
+export interface LegacyNotification {
+  userId: string;
+  title: string;
+  text: string;
+  severity: 'info' | 'success' | 'warning' | 'error';
+  link?: string;
+  data?: Record<string, unknown>;
+  key: string;
+  requestId?: string;
+}
+
 /** Evento de auditoría para el servicio de administración. */
 export interface AuditEvent {
   actor: { userId: string; provider: string };
@@ -49,6 +64,8 @@ export interface AuditEvent {
 export abstract class EventsPort {
   abstract declare(events: readonly EventDefinition[]): Promise<void>;
   abstract emit(emission: EventEmission): Promise<void>;
+  /** @deprecated Sólo drena filas históricas `NOTIFICATION`; se retira cuando no queden pendientes. */
+  abstract sendLegacyNotification(message: LegacyNotification): Promise<void>;
 }
 
 /** Puerto de auditoría: lanza si la entrega falla. */

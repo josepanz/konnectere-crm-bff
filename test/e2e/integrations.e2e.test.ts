@@ -81,15 +81,25 @@ describe('adaptadores HTTP, outbox y tolerancia a fallos', () => {
       await integrations.flush();
       expect(received.length).toBeGreaterThanOrEqual(2);
       const pending = await h.prisma.outboxEvent.findMany({ where: { status: 'PENDING' } });
-      expect(pending.length).toBeGreaterThanOrEqual(2);
-      expect(pending.every((p) => p.attempts === 1 && p.lastError === 'HTTP 503')).toBe(true);
+      const pendingEvents = await h.prisma.eventOutbox.findMany({ where: { status: 'PENDING' } });
+      // Los eventos van a su propia tabla: una réplica anterior (que sólo lee `outbox_event`) nunca los toma.
+      expect(pending.length).toBeGreaterThanOrEqual(1);
+      expect(pendingEvents.length).toBeGreaterThanOrEqual(2);
+      expect(pending.every((p) => p.kind === 'AUDIT')).toBe(true);
+      expect(
+        [...pending, ...pendingEvents].every((p) => p.attempts === 1 && p.lastError === 'HTTP 503'),
+      ).toBe(true);
 
       // El destino vuelve: el worker reintenta lo vencido.
       status = 201;
       received = [];
-      const processed = await integrations.processOutbox(new Date(Date.now() + 3_600_000));
-      expect(processed).toBeGreaterThanOrEqual(2);
-      expect(await h.prisma.outboxEvent.count({ where: { status: 'SENT' } })).toBe(processed);
+      const later = new Date(Date.now() + 3_600_000);
+      const audits = await integrations.processOutbox(later);
+      const events = await integrations.processEventOutbox(later);
+      expect(audits).toBeGreaterThanOrEqual(1);
+      expect(events).toBeGreaterThanOrEqual(2);
+      expect(await h.prisma.outboxEvent.count({ where: { status: 'SENT' } })).toBe(audits);
+      expect(await h.prisma.eventOutbox.count({ where: { status: 'SENT' } })).toBe(events);
 
       const [note] = emitted('crm.deal.assigned');
       expect(note?.url).toBe('/api/content/v1/internal/events/emit');
@@ -264,7 +274,7 @@ describe('adaptadores HTTP, outbox y tolerancia a fallos', () => {
       expect(received[0]?.headers['idempotency-key']).toMatch(/^crm\.activity\.overdue:/);
 
       // Dos workers a la vez: el advisory lock evita procesar dos veces.
-      const [x, y] = await Promise.all([svc.processOutbox(), svc.processOutbox()]);
+      const [x, y] = await Promise.all([svc.processEventOutbox(), svc.processEventOutbox()]);
       expect(x + y).toBeLessThanOrEqual(1);
     } finally {
       await h.close();
@@ -358,7 +368,7 @@ describe('adaptadores HTTP, outbox y tolerancia a fallos', () => {
       await svc.flush();
       expect(await svc.declareEvents()).toBe(false);
       expect(received).toHaveLength(0);
-      expect(await h.prisma.outboxEvent.count({ where: { kind: 'EVENT' } })).toBe(0);
+      expect(await h.prisma.eventOutbox.count()).toBe(0);
     } finally {
       await h.close();
     }
@@ -382,6 +392,67 @@ describe('adaptadores HTTP, outbox y tolerancia a fallos', () => {
         true,
       );
       expect(events.map((e) => e.key)).toContain('crm.deal.assigned');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('compatibilidad: filas NOTIFICATION en vuelo se siguen entregando por /internal/messages (deprecado)', async () => {
+    status = 201;
+    const { h } = await app(CONTENT_ENV());
+    try {
+      await h.prisma.outboxEvent.create({
+        data: {
+          kind: 'NOTIFICATION',
+          idempotencyKey: 'crm.deal-assigned:legacy-1:1',
+          payload: {
+            userId: 'user-otro',
+            title: 'Se te asignó un deal',
+            text: 'Viejo',
+            severity: 'info',
+            link: 'http://app/crm/deals/legacy-1',
+            data: { dealId: 'legacy-1' },
+            key: 'crm.deal-assigned:legacy-1:1',
+            requestId: 'req-legacy-1',
+          },
+        },
+      });
+      expect(await h.app.get(IntegrationsService).processOutbox()).toBe(1);
+      expect(received).toHaveLength(1);
+      expect(received[0]?.url).toBe('/api/content/v1/internal/messages');
+      expect(received[0]?.headers['idempotency-key']).toBe('crm.deal-assigned:legacy-1:1');
+      expect(received[0]?.headers['x-user-reference']).toBe('user-otro');
+      expect(received[0]?.body).toMatchObject({
+        channel: 'inbox',
+        userIds: ['user-otro'],
+        subject: 'Se te asignó un deal',
+        category: 'crm',
+      });
+      expect((await h.prisma.outboxEvent.findFirstOrThrow()).status).toBe('SENT');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('event_outbox: 4xx de contrato = DEAD, idempotencia por clave y purga con retención', async () => {
+    status = 422;
+    const { h, admin } = await app({
+      ...CONTENT_ENV(),
+      OUTBOX_DEAD_RETENTION_DAYS: '30',
+    });
+    try {
+      await h.as(admin).post('/contacts').send({ name: 'Ana' }).expect(201);
+      const svc = h.app.get(IntegrationsService);
+      await svc.flush();
+      const row = await h.prisma.eventOutbox.findFirstOrThrow();
+      expect(row.status).toBe('DEAD');
+      expect(await h.prisma.outboxEvent.count({ where: { kind: 'AUDIT' } })).toBe(0);
+      await h.prisma.eventOutbox.update({
+        where: { id: row.id },
+        data: { createdAt: new Date(Date.now() - 40 * 86_400_000) },
+      });
+      expect(await svc.purgeOutbox()).toBe(1);
+      expect(await h.prisma.eventOutbox.count()).toBe(0);
     } finally {
       await h.close();
     }

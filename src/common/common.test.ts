@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigError, loadConfig } from '../config/app-config.js';
-import { HttpAudit, HttpEvents } from '../integrations/adapters.js';
+import { HttpAudit, HttpEvents, NullEvents } from '../integrations/adapters.js';
 import { CRM_EVENTS } from '../integrations/events.js';
 import { backoffMs } from '../integrations/integrations.service.js';
 import { DeliveryError } from '../integrations/ports.js';
@@ -227,6 +227,38 @@ describe('adaptadores HTTP (fetch simulado)', () => {
     expect(init.method).toBe('PUT');
     const body = JSON.parse(init.body as string) as { events: { key: string }[] };
     expect(body.events.map((e) => e.key)).toEqual(CRM_EVENTS.map((e) => e.key));
+  });
+
+  it('events.sendLegacyNotification (deprecado): mismo cuerpo y cabeceras que el aviso histórico', async () => {
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 201 }));
+    await events(fetchFn).sendLegacyNotification({
+      userId: 'u1',
+      title: 'T',
+      text: 'x',
+      severity: 'info',
+      key: 'crm.deal-assigned:1:1',
+      requestId: 'req-12345678',
+      link: 'http://app/crm',
+      data: { a: 1 },
+    });
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://svc.test/api/content/v1/internal/messages');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['idempotency-key']).toBe('crm.deal-assigned:1:1');
+    expect(headers['x-user-reference']).toBe('u1');
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      channel: 'inbox',
+      userIds: ['u1'],
+      subject: 'T',
+      category: 'crm',
+      link: 'http://app/crm',
+    });
+  });
+
+  it('NullEvents no marca como enviado un aviso histórico que no puede entregar', async () => {
+    await expect(new NullEvents().sendLegacyNotification()).rejects.toMatchObject({
+      permanent: true,
+    });
   });
 
   it('clasifica errores: 5xx/429/red reintentables, 4xx permanentes', async () => {

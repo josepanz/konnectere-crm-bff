@@ -36,11 +36,8 @@ enum ActivityType {
 }
 
 enum OutboxKind {
-  /// Histórico: avisos directos a `/internal/messages` (reemplazados por EVENT; las filas viejas se descartan).
   NOTIFICATION
   AUDIT
-  /// Evento de negocio para el motor de reglas de content (`POST /internal/events/emit`).
-  EVENT
 }
 
 enum OutboxStatus {
@@ -288,7 +285,7 @@ model Activity {
   @@map("activity")
 }
 
-/// Cola de salida (outbox) de las integraciones opcionales (eventos de negocio para el motor de reglas y auditoría) por HTTP.
+/// Cola de salida (outbox) de las integraciones opcionales (auditoría y avisos históricos) por HTTP.
 model OutboxEvent {
   id             String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
   kind           OutboxKind
@@ -303,4 +300,21 @@ model OutboxEvent {
 
   @@index([status, nextAttemptAt])
   @@map("outbox_event")
+}
+
+/// Cola de salida de los eventos de negocio hacia el motor de reglas de content (`POST /internal/events/emit`).
+/// Tabla propia: las réplicas anteriores del CRM no la leen, así que nunca toman un evento por una fila de auditoría.
+model EventOutbox {
+  id             String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  payload        Json
+  idempotencyKey String       @unique @db.VarChar(128)
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime     @default(now()) @db.Timestamptz(3)
+  lastError      String?      @db.VarChar(500)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  sentAt         DateTime?    @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@map("event_outbox")
 }

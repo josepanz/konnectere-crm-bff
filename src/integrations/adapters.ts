@@ -6,6 +6,7 @@ import {
   type AuditEvent,
   type EventDefinition,
   type EventEmission,
+  type LegacyNotification,
 } from './ports.js';
 import type { HttpTarget } from '../config/app-config.js';
 
@@ -14,6 +15,10 @@ export type FetchLike = typeof fetch;
 export class NullEvents extends EventsPort {
   async declare(): Promise<void> {}
   async emit(): Promise<void> {}
+  async sendLegacyNotification(): Promise<void> {
+    // Sin destino configurado no se puede entregar: la fila se descarta en lugar de marcarse como enviada.
+    throw new DeliveryError('eventos de content desactivados', true);
+  }
 }
 
 export class NullAudit extends AuditPort {
@@ -27,6 +32,9 @@ export class LogEvents extends EventsPort {
   }
   async emit(emission: EventEmission): Promise<void> {
     this.logger.log(`evento ${emission.eventKey} (${emission.key})`);
+  }
+  async sendLegacyNotification(message: LegacyNotification): Promise<void> {
+    this.logger.log(`notificación histórica -> ${message.userId}: ${message.title}`);
   }
 }
 
@@ -92,6 +100,33 @@ export class HttpEvents extends EventsPort {
       { 'x-source-service': 'crm' },
       { events },
       'PUT',
+    );
+  }
+
+  /** @deprecated Mismo cuerpo que enviaban las versiones anteriores a `/internal/messages` (canal `inbox`). */
+  sendLegacyNotification(message: LegacyNotification): Promise<void> {
+    return postJson(
+      {
+        fetchFn: this.fetchFn,
+        target: { ...this.target, url: `${this.target.url}/internal/messages` },
+        timeoutMs: this.timeoutMs,
+      },
+      {
+        'idempotency-key': message.key,
+        'x-source-service': 'crm',
+        'x-user-reference': message.userId,
+        ...(message.requestId ? { 'x-request-id': message.requestId } : {}),
+      },
+      {
+        channel: 'inbox',
+        userIds: [message.userId],
+        subject: message.title,
+        text: message.text,
+        category: 'crm',
+        severity: message.severity,
+        ...(message.link ? { link: message.link } : {}),
+        ...(message.data ? { data: message.data } : {}),
+      },
     );
   }
 
