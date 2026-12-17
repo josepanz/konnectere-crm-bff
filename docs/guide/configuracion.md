@@ -71,7 +71,7 @@ Si `*_ADAPTER=http` y falta la URL o la clave: `NOTIFIER_ADAPTER=http requiere N
 
 ## 7. Outbox y tareas programadas
 
-Las entregas de eventos (`EVENT`) y auditoría se escriben primero en la tabla `outbox_event` (dentro de la misma operación) y un worker las envía con reintentos y backoff. Un advisory lock de Postgres evita que dos réplicas procesen el mismo lote.
+Las entregas de auditoría se escriben primero en la tabla `outbox_event` y los eventos del motor de reglas en `event_outbox` (tabla propia, lock propio; las réplicas anteriores no la leen), y un worker las envía con reintentos y backoff. Un advisory lock de Postgres evita que dos réplicas procesen el mismo lote.
 
 | Variable                     | Tipo    | Default | Req. | Descripción                                                                                                                       | Ejemplo                         |
 | ---------------------------- | ------- | ------- | ---- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |

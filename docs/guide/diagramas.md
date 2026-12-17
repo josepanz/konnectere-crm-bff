@@ -46,12 +46,12 @@ sequenceDiagram
     participant CT as konnectere-content<br/>POST /internal/messages
     participant AD as konnectere-admin-bff<br/>POST /internal/audit-events
 
-    CR->>OB: INSERT en la MISMA transacción que la operación<br/>(kind NOTIFICATION o AUDIT, idempotencyKey UNIQUE)
+    CR->>OB: INSERT en la MISMA transacción que la operación<br/>(kind AUDIT; los eventos crm.* van a la tabla event_outbox; idempotencyKey UNIQUE)
     CR-->>CR: Responde al usuario sin esperar al destino
 
     loop cada OUTBOX_POLL_SECONDS
         WK->>OB: pg_try_advisory_lock; SELECT PENDING con nextAttemptAt <= now
-        alt kind = NOTIFICATION
+        alt kind = NOTIFICATION (deprecado, sólo filas en vuelo)
             WK->>CT: POST (X-Api-Key, Idempotency-Key = idempotencyKey)<br/>channel inbox, userIds [owner]
             CT-->>WK: 201 / 200 (duplicado)
         else kind = AUDIT
@@ -69,7 +69,7 @@ sequenceDiagram
     end
 ```
 
-Un escaneo independiente (`OVERDUE_SCAN_SECONDS`) emite `crm.activity.overdue` (outbox `EVENT`) por cada actividad vencida no automática, marcando `overdueNotifiedAt` para no repetirla.
+Un escaneo independiente (`OVERDUE_SCAN_SECONDS`) emite `crm.activity.overdue` (cola `event_outbox`) por cada actividad vencida no automática, marcando `overdueNotifiedAt` para no repetirla.
 
 ## 3. Importación CSV en streaming
 
