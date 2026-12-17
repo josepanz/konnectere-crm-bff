@@ -4,6 +4,7 @@ import { conflictOrNotFound } from '../common/errors.js';
 import { paginate, parseSort, type Page } from '../common/pagination.js';
 import { assertRefs, tagSelect } from '../common/refs.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { contactContext } from '../integrations/event-context.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { ContactQuery, CreateContact, UpdateContact } from './contact.dto.js';
@@ -105,6 +106,12 @@ export class ContactsService {
         });
       });
       await this.integrations.audit(ctx, 'crm.contact.create', { type: 'contact', id: contact.id });
+      await this.integrations.emit(ctx, {
+        eventKey: 'crm.contact.created',
+        resource: { type: 'contact', id: contact.id },
+        context: contactContext(contact),
+        dedupe: `${contact.id}:${contact.version}`,
+      });
       return contact;
     } catch (error) {
       throw mapEmailConflict(error);

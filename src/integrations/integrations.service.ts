@@ -4,13 +4,26 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import type { Ctx } from '../common/ctx.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { activityContext } from './event-context.js';
+import { CRM_EVENTS } from './events.js';
 import {
   AuditPort,
   DeliveryError,
-  NotifierPort,
+  EventsPort,
   type AuditEvent,
-  type NotificationMessage,
+  type EventEmission,
 } from './ports.js';
+
+type OutboxKind = 'AUDIT' | 'EVENT' | 'NOTIFICATION';
+
+/** Pedido de emisión: el CRM sólo informa el hecho y su contexto; las reglas de content deciden a quién avisar. */
+export interface EmitInput {
+  eventKey: string;
+  resource: { type: string; id: string };
+  context: Record<string, unknown>;
+  /** Clave estable del hecho de negocio (ej. `<deal.id>:<version>`); se le antepone el `eventKey`. */
+  dedupe: string;
+}
 
 const OUTBOX_LOCK = 7301;
 const OVERDUE_LOCK = 7302;
@@ -20,7 +33,7 @@ const BATCH = 50;
 
 interface OutboxRow {
   id: string;
-  kind: 'NOTIFICATION' | 'AUDIT';
+  kind: OutboxKind;
   payload: Prisma.JsonValue;
   idempotencyKey: string;
   attempts: number;
@@ -40,7 +53,7 @@ export class IntegrationsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    private readonly notifier: NotifierPort,
+    private readonly events: EventsPort,
     private readonly auditPort: AuditPort,
   ) {}
 
@@ -70,24 +83,66 @@ export class IntegrationsService {
     );
   }
 
-  /** Avisa a un usuario. `message.key` evita duplicados aunque el hecho se procese dos veces. */
-  async notify(message: NotificationMessage): Promise<void> {
-    const adapter = this.config.integrations.notifier.adapter;
+  /**
+   * Emite un hecho de negocio al motor de reglas de content. Nunca lanza. La `Idempotency-Key` es
+   * `<eventKey>:<dedupe>`: el mismo hecho procesado dos veces no avisa dos veces.
+   */
+  async emit(ctx: Ctx | null, input: EmitInput): Promise<void> {
+    const adapter = this.config.integrations.events.adapter;
     if (adapter === 'none') return;
+    const emission: EventEmission = {
+      eventKey: input.eventKey,
+      ...(ctx ? { actor: { id: ctx.userId } } : {}),
+      resource: input.resource,
+      context: input.context,
+      occurredAt: new Date().toISOString(),
+      key: `${input.eventKey}:${input.dedupe}`.slice(0, 128),
+      ...(ctx ? { requestId: ctx.requestId } : {}),
+    };
     await this.dispatch(
       {
-        kind: 'NOTIFICATION',
+        kind: 'EVENT',
         adapter,
-        payload: message as unknown as Prisma.InputJsonValue,
-        key: message.key,
+        payload: emission as unknown as Prisma.InputJsonValue,
+        key: emission.key,
       },
-      () => this.notifier.send(message),
+      () => this.events.emit(emission),
     );
   }
 
-  /** Enlace absoluto a una pantalla del CRM (para las notificaciones). */
-  link(path: string): string {
-    return `${this.config.integrations.notifier.appUrl}/crm${path}`;
+  /**
+   * Declara el catálogo `crm.*` en content (best-effort): reintenta con backoff y devuelve `false` si se agotaron los
+   * intentos o el contrato fue rechazado. Nunca lanza ni bloquea a quien lo invoca sin `await`.
+   */
+  async declareEvents(
+    options: {
+      maxAttempts?: number;
+      delayMs?: (attempt: number) => number;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<boolean> {
+    if (this.config.integrations.events.adapter === 'none') return false;
+    const {
+      maxAttempts = 8,
+      delayMs = (n) => Math.min(5_000 * 2 ** (n - 1), 300_000),
+      signal,
+    } = options;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (signal?.aborted) return false;
+      try {
+        await this.events.declare(CRM_EVENTS);
+        this.logger.log(`eventos crm.* declarados en content (${CRM_EVENTS.length})`);
+        return true;
+      } catch (error) {
+        const permanent = error instanceof DeliveryError && error.permanent;
+        this.logger.warn(
+          `declaración de eventos falló (${attempt}/${maxAttempts}): ${describe(error)}${permanent ? ' [rechazada]' : ''}`,
+        );
+        if (permanent || attempt === maxAttempts) return false;
+        await sleep(delayMs(attempt), signal);
+      }
+    }
+    return false;
   }
 
   /** Espera las entregas inmediatas en vuelo (tests y apagado ordenado). */
@@ -97,7 +152,7 @@ export class IntegrationsService {
 
   private async dispatch(
     job: {
-      kind: 'NOTIFICATION' | 'AUDIT';
+      kind: OutboxKind;
       adapter: 'log' | 'http';
       payload: Prisma.InputJsonValue;
       key: string;
@@ -154,8 +209,11 @@ export class IntegrationsService {
   }
 
   private async deliver(row: OutboxRow): Promise<void> {
-    if (row.kind === 'NOTIFICATION') {
-      await this.notifier.send(row.payload as unknown as NotificationMessage);
+    if (row.kind === 'EVENT') {
+      await this.events.emit(row.payload as unknown as EventEmission);
+    } else if (row.kind === 'NOTIFICATION') {
+      // Histórico: los avisos directos a /internal/messages se reemplazaron por eventos (EVENT).
+      throw new DeliveryError('kind NOTIFICATION retirado', true);
     } else {
       await this.auditPort.record(row.payload as unknown as AuditEvent, row.idempotencyKey);
     }
@@ -198,7 +256,7 @@ export class IntegrationsService {
 
   /** Avisa una sola vez al owner de cada actividad vencida sin completar. Devuelve cuántas notificó. */
   async scanOverdue(now: Date = new Date()): Promise<number> {
-    if (this.config.integrations.notifier.adapter === 'none') return 0;
+    if (this.config.integrations.events.adapter === 'none') return 0;
     return this.withLock(OVERDUE_LOCK, async (tx) => {
       const due = await tx.activity.findMany({
         where: {
@@ -212,14 +270,12 @@ export class IntegrationsService {
         take: BATCH,
       });
       for (const activity of due) {
-        await this.notify({
-          userId: activity.ownerId,
-          title: 'Actividad vencida',
-          text: activity.subject,
-          severity: 'warning',
-          link: this.link('/activities'),
-          data: { activityId: activity.id, dueAt: activity.dueAt?.toISOString() },
-          key: `crm.activity-overdue:${activity.id}`,
+        await this.emit(null, {
+          eventKey: 'crm.activity.overdue',
+          resource: { type: 'activity', id: activity.id },
+          context: activityContext(activity),
+          // Un solo aviso por vencimiento: si cambia `dueAt`, `overdueNotifiedAt` se limpia y la clave cambia.
+          dedupe: `${activity.id}:${activity.dueAt?.getTime() ?? 0}`,
         });
         await tx.activity.update({
           where: { id: activity.id },
@@ -253,6 +309,17 @@ export class IntegrationsService {
 
 export function backoffMs(attempts: number): number {
   return Math.min(30_000 * 2 ** Math.max(attempts - 1, 0), 3_600_000);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 function describe(error: unknown): string {

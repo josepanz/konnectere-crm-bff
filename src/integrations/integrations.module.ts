@@ -7,21 +7,15 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
-import {
-  HttpAudit,
-  HttpNotifier,
-  LogAudit,
-  LogNotifier,
-  NullAudit,
-  NullNotifier,
-} from './adapters.js';
+import { HttpAudit, HttpEvents, LogAudit, LogEvents, NullAudit, NullEvents } from './adapters.js';
 import { IntegrationsService } from './integrations.service.js';
-import { AuditPort, NotifierPort } from './ports.js';
+import { AuditPort, EventsPort } from './ports.js';
 
-/** Programa el reintento del outbox y el aviso de actividades vencidas (cada tarea toma un advisory lock). */
+/** Programa el reintento del outbox, la declaración de eventos y la emisión de actividades vencidas (cada tarea toma un advisory lock). */
 export class IntegrationsScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(IntegrationsScheduler.name);
   private readonly timers: NodeJS.Timeout[] = [];
+  private readonly shutdown = new AbortController();
 
   constructor(
     private readonly service: IntegrationsService,
@@ -32,10 +26,13 @@ export class IntegrationsScheduler implements OnApplicationBootstrap, OnApplicat
     const { outboxPollMs, outboxPurgeMs, overdueScanMs } = this.config.integrations;
     if (outboxPollMs > 0) this.every(outboxPollMs, () => this.service.processOutbox());
     if (outboxPurgeMs > 0) this.every(outboxPurgeMs, () => this.service.purgeOutbox());
+    // Declaración de eventos best-effort: no bloquea el arranque (reintenta en segundo plano con backoff).
+    void this.service.declareEvents({ signal: this.shutdown.signal });
     if (overdueScanMs > 0) this.every(overdueScanMs, () => this.service.scanOverdue());
   }
 
   onApplicationShutdown(): void {
+    this.shutdown.abort();
     this.timers.forEach(clearInterval);
   }
 
@@ -59,16 +56,16 @@ export class IntegrationsModule {
     config: AppConfig,
     options: { scheduler: boolean } = { scheduler: true },
   ): DynamicModule {
-    const { notifier, audit, timeoutMs } = config.integrations;
+    const { events, audit, timeoutMs } = config.integrations;
     const providers = [
       {
-        provide: NotifierPort,
-        useFactory: (): NotifierPort =>
-          notifier.adapter === 'http' && notifier.http
-            ? new HttpNotifier(notifier.http, timeoutMs)
-            : notifier.adapter === 'log'
-              ? new LogNotifier()
-              : new NullNotifier(),
+        provide: EventsPort,
+        useFactory: (): EventsPort =>
+          events.adapter === 'http' && events.http
+            ? new HttpEvents(events.http, timeoutMs)
+            : events.adapter === 'log'
+              ? new LogEvents()
+              : new NullEvents(),
       },
       {
         provide: AuditPort,
@@ -94,7 +91,7 @@ export class IntegrationsModule {
     return {
       module: IntegrationsModule,
       providers,
-      exports: [IntegrationsService, NotifierPort, AuditPort],
+      exports: [IntegrationsService, EventsPort, AuditPort],
     };
   }
 }
