@@ -359,6 +359,8 @@ describe('adaptadores HTTP, outbox y tolerancia a fallos', () => {
     status = 202;
     const { h, admin } = await app({ ...CONTENT_ENV(), CONTENT_EVENTS_ENABLED: 'false' });
     try {
+      // Un deal necesita un pipeline (la base se vacía en cada test); sin él responde 422 por regla de negocio.
+      await h.as(admin).post('/pipelines').send({ name: 'P' }).expect(201);
       await h
         .as(admin)
         .post('/deals')
