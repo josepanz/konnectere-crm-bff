@@ -1,15 +1,48 @@
-export type Severity = 'info' | 'success' | 'warning' | 'error';
+/** Campo del contexto de un evento (lo usa content-web para armar reglas y la vista previa). */
+export interface ContextField {
+  path: string;
+  type: 'string' | 'number' | 'boolean' | 'date' | 'id' | 'id[]';
+  label: string;
+  sample?: string | number | boolean;
+}
 
-/** Aviso a un usuario (se entrega al centro de notificaciones del servicio de contenido). */
-export interface NotificationMessage {
-  /** Destinatario: `userId` de la sesión. */
+/** Evento del catálogo que el CRM declara en content (`PUT /internal/events/definitions`). */
+export interface EventDefinition {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  severity: 'info' | 'success' | 'warning' | 'error';
+  mandatory: boolean;
+  defaultChannels: string[];
+  resourceType: string;
+  contextSchema: ContextField[];
+}
+
+/** Emisión de un hecho de negocio (`POST /internal/events/emit`). El CRM sólo manda contexto: content decide a quién. */
+export interface EventEmission {
+  eventKey: string;
+  actor?: { id: string; display?: string };
+  resource?: { type: string; id: string };
+  context: Record<string, unknown>;
+  /** ISO 8601. */
+  occurredAt: string;
+  /** Clave de idempotencia estable por hecho de negocio (el mismo hecho nunca avisa dos veces). */
+  key: string;
+  requestId?: string;
+}
+
+/**
+ * DEPRECADO. Aviso directo a `POST /internal/messages` tal como lo encolaban las versiones anteriores del CRM.
+ * Sólo se usa para drenar filas `NOTIFICATION` que hayan quedado pendientes en `outbox_event` al desplegar.
+ */
+export interface LegacyNotification {
   userId: string;
   title: string;
   text: string;
-  severity: Severity;
+  severity: 'info' | 'success' | 'warning' | 'error';
   link?: string;
   data?: Record<string, unknown>;
-  /** Clave de idempotencia determinística (el mismo hecho nunca notifica dos veces). */
   key: string;
   requestId?: string;
 }
@@ -27,9 +60,12 @@ export interface AuditEvent {
   occurredAt: string;
 }
 
-/** Puerto de notificaciones: lanza si la entrega falla (el reintento lo decide el outbox). */
-export abstract class NotifierPort {
-  abstract send(message: NotificationMessage): Promise<void>;
+/** Puerto hacia el motor de reglas de content: lanza si la entrega falla (el reintento lo decide el outbox). */
+export abstract class EventsPort {
+  abstract declare(events: readonly EventDefinition[]): Promise<void>;
+  abstract emit(emission: EventEmission): Promise<void>;
+  /** @deprecated Sólo drena filas históricas `NOTIFICATION`; se retira cuando no queden pendientes. */
+  abstract sendLegacyNotification(message: LegacyNotification): Promise<void>;
 }
 
 /** Puerto de auditoría: lanza si la entrega falla. */

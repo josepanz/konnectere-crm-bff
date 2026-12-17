@@ -4,6 +4,7 @@ import { conflictOrNotFound } from '../common/errors.js';
 import { paginate, parseSort, type Page, type SortSpec } from '../common/pagination.js';
 import { assertRefs } from '../common/refs.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { activityContext } from '../integrations/event-context.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
@@ -135,6 +136,7 @@ export class ActivitiesService {
       type: 'activity',
       id: activity.id,
     });
+    await this.emitAssigned(ctx, activity);
     return activity;
   }
 
@@ -146,6 +148,12 @@ export class ActivitiesService {
   ): Promise<ActivityView> {
     await assertRefs(this.prisma, input);
     const { completed, version: _version, ...data } = input;
+    const before = input.ownerId
+      ? await this.prisma.activity.findFirst({
+          where: { id, deletedAt: null },
+          select: { ownerId: true },
+        })
+      : null;
     const activity = await this.prisma.$transaction(async (tx) => {
       const result = await tx.activity.updateMany({
         where: { id, version: expected, deletedAt: null },
@@ -170,6 +178,7 @@ export class ActivitiesService {
       return tx.activity.findUniqueOrThrow({ where: { id }, include: activityInclude });
     });
     await this.integrations.audit(ctx, 'crm.activity.update', { type: 'activity', id });
+    if (before && before.ownerId !== activity.ownerId) await this.emitAssigned(ctx, activity);
     return activity;
   }
 
@@ -188,5 +197,16 @@ export class ActivitiesService {
       );
     }
     await this.integrations.audit(ctx, 'crm.activity.delete', { type: 'activity', id });
+  }
+
+  /** Asignación a otra persona (asignarse a uno mismo o una actividad del sistema no avisan). */
+  private emitAssigned(ctx: Ctx, activity: ActivityView): Promise<void> {
+    if (activity.system || activity.ownerId === ctx.userId) return Promise.resolve();
+    return this.integrations.emit(ctx, {
+      eventKey: 'crm.activity.assigned',
+      resource: { type: 'activity', id: activity.id },
+      context: { ...activityContext(activity), assignee: { id: activity.ownerId } },
+      dedupe: `${activity.id}:${activity.version}`,
+    });
   }
 }

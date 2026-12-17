@@ -14,6 +14,8 @@ data:
   # `log` no envía nada. Para integrar: NOTIFIER_ADAPTER=http + NOTIFIER_URL=http://konnectere-content/api/content/v1/internal/messages
   # + NOTIFIER_API_KEY (Secret; id `crm-bff` en SERVICE_API_KEYS de content) y AUDIT_ADAPTER=http +
   # AUDIT_URL=http://konnectere-admin-bff/api/admin/v1/internal/audit-events + AUDIT_API_KEY (id `crm-bff` en admin-bff).
+  # Con http, el CRM declara y emite eventos crm.* (content necesita EVENT_SOURCE_ALIASES=crm-bff=crm).
+  CONTENT_EVENTS_ENABLED: 'true'
   NOTIFIER_ADAPTER: log
   AUDIT_ADAPTER: log
   # Worker y purga del outbox (0 desactiva). Filas SENT/DEAD más viejas que la retención se borran (0 = no purgar).
