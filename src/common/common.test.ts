@@ -1,7 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigError, loadConfig } from '../config/app-config.js';
-import { HttpAudit, HttpNotifier } from '../integrations/adapters.js';
+import { HttpAudit, HttpEvents, NullEvents } from '../integrations/adapters.js';
+import { CRM_EVENTS } from '../integrations/events.js';
 import { backoffMs } from '../integrations/integrations.service.js';
 import { DeliveryError } from '../integrations/ports.js';
 import { csvCell, csvLine, sanitizeCell } from './csv.js';
@@ -115,13 +116,43 @@ describe('config', () => {
     const dev = loadConfig(base);
     expect(dev.port).toBe(3003);
     expect(dev.swaggerEnabled).toBe(true);
-    expect(dev.integrations.notifier.adapter).toBe('log');
+    expect(dev.integrations.events.adapter).toBe('log');
     expect(loadConfig({ ...base, NODE_ENV: 'production' }).swaggerEnabled).toBe(false);
   });
 
   it('trata las variables vacías como no definidas (.env.template)', () => {
     const cfg = loadConfig({ ...base, NOTIFIER_API_KEY: '', AUDIT_URL: '', SESSION_JWT_KEYS: '' });
     expect(cfg.integrations.audit.http).toBeUndefined();
+  });
+
+  it('eventos de content: base derivada de NOTIFIER_URL, override y apagado', () => {
+    const http = {
+      ...base,
+      NOTIFIER_ADAPTER: 'http',
+      NOTIFIER_URL: 'http://c.test/api/content/v1/internal/messages/',
+      NOTIFIER_API_KEY: 'k',
+    };
+    expect(loadConfig(http).integrations.events).toEqual({
+      adapter: 'http',
+      http: { url: 'http://c.test/api/content/v1', apiKey: 'k' },
+    });
+    expect(
+      loadConfig({ ...http, CONTENT_EVENTS_URL: 'http://otro.test/api/content/v1/' }).integrations
+        .events.http?.url,
+    ).toBe('http://otro.test/api/content/v1');
+    expect(loadConfig({ ...http, CONTENT_EVENTS_ENABLED: 'false' }).integrations.events).toEqual({
+      adapter: 'none',
+    });
+    expect(() => loadConfig({ ...http, NOTIFIER_URL: 'http://c.test/n' })).toThrow(
+      /CONTENT_EVENTS_URL/,
+    );
+    expect(
+      loadConfig({
+        ...http,
+        NOTIFIER_URL: 'http://c.test/n',
+        CONTENT_EVENTS_URL: 'http://c.test/v1',
+      }).integrations.events.http?.url,
+    ).toBe('http://c.test/v1');
   });
 
   it('valida: db requerida, redis/jwt, adaptadores http con url y key', () => {
@@ -156,27 +187,78 @@ describe('config', () => {
 
 describe('adaptadores HTTP (fetch simulado)', () => {
   const target = { url: 'http://svc.test/x', apiKey: 'key' };
-  const message = {
-    userId: 'u1',
-    title: 'T',
-    text: 'x',
-    severity: 'info' as const,
-    key: 'crm.k:1234',
+  const emission = {
+    eventKey: 'crm.deal.assigned',
+    actor: { id: 'boss' },
+    resource: { type: 'deal', id: '77' },
+    context: { assignee: { id: 'ana' } },
+    occurredAt: '2026-12-17T10:00:00.000Z',
+    key: 'crm.deal.assigned:77:1',
     requestId: 'req-12345678',
-    link: 'http://app/crm',
-    data: { a: 1 },
   };
+  const events = (fetchFn: unknown) =>
+    new HttpEvents(
+      { url: 'http://svc.test/api/content/v1', apiKey: 'key' },
+      500,
+      fetchFn as typeof fetch,
+    );
 
-  it('notifier: arma cuerpo y cabeceras M2M', async () => {
-    const fetchFn = vi.fn(async () => new Response('{}', { status: 201 }));
-    await new HttpNotifier(target, 500, fetchFn as unknown as typeof fetch).send(message);
+  it('events.emit: arma ruta, cuerpo (sin clave ni requestId) y cabeceras M2M', async () => {
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 202 }));
+    await events(fetchFn).emit(emission);
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(target.url);
+    expect(url).toBe('http://svc.test/api/content/v1/internal/events/emit');
+    expect(init.method).toBe('POST');
     const headers = init.headers as Record<string, string>;
     expect(headers['x-api-key']).toBe('key');
-    expect(headers['idempotency-key']).toBe('crm.k:1234');
+    expect(headers['idempotency-key']).toBe('crm.deal.assigned:77:1');
     expect(headers['x-request-id']).toBe('req-12345678');
-    expect(JSON.parse(init.body as string)).toMatchObject({ channel: 'inbox', userIds: ['u1'] });
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({ eventKey: 'crm.deal.assigned', actor: { id: 'boss' } });
+    expect(body).not.toHaveProperty('key');
+    expect(body).not.toHaveProperty('requestId');
+  });
+
+  it('events.declare: PUT al lote de definiciones', async () => {
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 200 }));
+    await events(fetchFn).declare(CRM_EVENTS);
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://svc.test/api/content/v1/internal/events/definitions');
+    expect(init.method).toBe('PUT');
+    const body = JSON.parse(init.body as string) as { events: { key: string }[] };
+    expect(body.events.map((e) => e.key)).toEqual(CRM_EVENTS.map((e) => e.key));
+  });
+
+  it('events.sendLegacyNotification (deprecado): mismo cuerpo y cabeceras que el aviso histórico', async () => {
+    const fetchFn = vi.fn(async () => new Response('{}', { status: 201 }));
+    await events(fetchFn).sendLegacyNotification({
+      userId: 'u1',
+      title: 'T',
+      text: 'x',
+      severity: 'info',
+      key: 'crm.deal-assigned:1:1',
+      requestId: 'req-12345678',
+      link: 'http://app/crm',
+      data: { a: 1 },
+    });
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://svc.test/api/content/v1/internal/messages');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['idempotency-key']).toBe('crm.deal-assigned:1:1');
+    expect(headers['x-user-reference']).toBe('u1');
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      channel: 'inbox',
+      userIds: ['u1'],
+      subject: 'T',
+      category: 'crm',
+      link: 'http://app/crm',
+    });
+  });
+
+  it('NullEvents no marca como enviado un aviso histórico que no puede entregar', async () => {
+    await expect(new NullEvents().sendLegacyNotification()).rejects.toMatchObject({
+      permanent: true,
+    });
   });
 
   it('clasifica errores: 5xx/429/red reintentables, 4xx permanentes', async () => {

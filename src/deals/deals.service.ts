@@ -4,6 +4,7 @@ import { conflictOrNotFound } from '../common/errors.js';
 import { paginate, parseSort, type Page } from '../common/pagination.js';
 import { assertRefs, tagSelect } from '../common/refs.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { dealContext } from '../integrations/event-context.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { BoardQuery, CreateDeal, DealQuery, MoveStage, UpdateDeal } from './deal.dto.js';
@@ -125,7 +126,8 @@ export class DealsService {
       include: dealInclude,
     });
     await this.integrations.audit(ctx, 'crm.deal.create', { type: 'deal', id: deal.id });
-    await this.notifyAssigned(ctx, deal, owner);
+    await this.emitDeal(ctx, 'crm.deal.created', deal);
+    await this.emitAssigned(ctx, deal);
     return deal;
   }
 
@@ -161,7 +163,7 @@ export class DealsService {
     });
     await this.integrations.audit(ctx, 'crm.deal.update', { type: 'deal', id });
     if (input.ownerId && before && before.ownerId !== input.ownerId) {
-      await this.notifyAssigned(ctx, deal, input.ownerId);
+      await this.emitAssigned(ctx, deal, before.ownerId);
     }
     return deal;
   }
@@ -225,6 +227,20 @@ export class DealsService {
         to: result.to,
       },
     );
+    if (result.moved) {
+      const { deal } = result;
+      await this.emitDeal(ctx, 'crm.deal.stage_changed', deal, {
+        changes: { stage: { before: result.from, after: result.to } },
+      });
+      if (deal.stage.kind !== 'OPEN') {
+        await this.emitDeal(
+          ctx,
+          deal.stage.kind === 'WON' ? 'crm.deal.won' : 'crm.deal.lost',
+          deal,
+          deal.closedAt ? { deal: { closedAt: deal.closedAt.toISOString() } } : {},
+        );
+      }
+    }
     return result.deal;
   }
 
@@ -273,17 +289,33 @@ export class DealsService {
     return first;
   }
 
-  private async notifyAssigned(ctx: Ctx, deal: DealView, owner: string): Promise<void> {
-    if (owner === ctx.userId) return;
-    await this.integrations.notify({
-      userId: owner,
-      title: 'Se te asignó un deal',
-      text: deal.title,
-      severity: 'info',
-      link: this.integrations.link(`/deals/${deal.id}`),
-      data: { dealId: deal.id },
-      key: `crm.deal-assigned:${deal.id}:${deal.version}`,
-      requestId: ctx.requestId,
+  /** Emite un evento del deal; `dedupe` = `<id>:<version>`, estable por cambio (un reintento no duplica el aviso). */
+  private emitDeal(
+    ctx: Ctx,
+    eventKey: string,
+    deal: DealView,
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    const base = dealContext(deal);
+    const extraDeal = (extra.deal ?? {}) as Record<string, unknown>;
+    return this.integrations.emit(ctx, {
+      eventKey,
+      resource: { type: 'deal', id: deal.id },
+      context: {
+        ...base,
+        ...extra,
+        deal: { ...(base.deal as Record<string, unknown>), ...extraDeal },
+      },
+      dedupe: `${deal.id}:${deal.version}`,
+    });
+  }
+
+  /** Asignación a otra persona (como antes: asignarse a uno mismo no avisa). Contexto `assignee.id` + `owner.id`. */
+  private async emitAssigned(ctx: Ctx, deal: DealView, previousOwner?: string): Promise<void> {
+    if (deal.ownerId === ctx.userId) return;
+    await this.emitDeal(ctx, 'crm.deal.assigned', deal, {
+      assignee: { id: deal.ownerId },
+      ...(previousOwner ? { previousOwner: { id: previousOwner } } : {}),
     });
   }
 }

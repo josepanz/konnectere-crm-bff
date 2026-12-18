@@ -38,7 +38,10 @@ const envSchema = z.object({
   NOTIFIER_ADAPTER: adapter.default('log'),
   NOTIFIER_URL: z.url().optional(),
   NOTIFIER_API_KEY: z.string().min(1).optional(),
-  NOTIFIER_APP_URL: z.url().default('http://localhost:5173'),
+  /** Emite eventos al motor de reglas de content (y los declara al arrancar). `false` = no se avisa nada. */
+  CONTENT_EVENTS_ENABLED: z.stringbool().default(true),
+  /** Base de la API de content (`<origen>/api/content/v1`); por defecto se deriva de `NOTIFIER_URL`. */
+  CONTENT_EVENTS_URL: z.url().optional(),
   AUDIT_ADAPTER: adapter.default('log'),
   AUDIT_URL: z.url().optional(),
   AUDIT_API_KEY: z.string().min(1).optional(),
@@ -77,7 +80,8 @@ export interface AppConfig {
   rateLimit: { ttlMs: number; max: number };
   import: { maxBytes: number; maxRows: number; maxReportedErrors: number };
   integrations: {
-    notifier: { adapter: AdapterKind; http?: HttpTarget; appUrl: string };
+    /** Motor de reglas de content: `http.url` es la base `<origen>/api/content/v1` (sin `/internal/...`). */
+    events: { adapter: AdapterKind; http?: HttpTarget };
     audit: { adapter: AdapterKind; http?: HttpTarget };
     timeoutMs: number;
     outboxPollMs: number;
@@ -116,6 +120,18 @@ function parseKeys(raw: string | undefined): ReadonlyMap<string, string> {
   } catch (error) {
     throw new ConfigError(error instanceof Error ? error.message : 'SERVICE_API_KEYS inválida');
   }
+}
+
+const MESSAGES_PATH = '/internal/messages';
+
+/** Base de la API de content: `CONTENT_EVENTS_URL` o la `NOTIFIER_URL` histórica sin su ruta `/internal/messages`. */
+function contentBase(explicit: string | undefined, notifierUrl: string | undefined): string {
+  if (explicit) return stripTrailingSlashes(explicit);
+  const url = stripTrailingSlashes(notifierUrl ?? '');
+  if (url.endsWith(MESSAGES_PATH)) return url.slice(0, -MESSAGES_PATH.length);
+  throw new ConfigError(
+    `CONTENT_EVENTS_ENABLED con NOTIFIER_ADAPTER=http requiere CONTENT_EVENTS_URL (o NOTIFIER_URL terminada en ${MESSAGES_PATH})`,
+  );
 }
 
 function httpTarget(
@@ -178,10 +194,16 @@ export function loadConfig(raw: Record<string, string | undefined> = process.env
       maxReportedErrors: e.IMPORT_MAX_REPORTED_ERRORS,
     },
     integrations: {
-      notifier: {
-        adapter: e.NOTIFIER_ADAPTER,
-        ...(notifierHttp ? { http: notifierHttp } : {}),
-        appUrl: stripTrailingSlashes(e.NOTIFIER_APP_URL),
+      events: {
+        adapter: e.CONTENT_EVENTS_ENABLED ? e.NOTIFIER_ADAPTER : 'none',
+        ...(e.CONTENT_EVENTS_ENABLED && notifierHttp
+          ? {
+              http: {
+                url: contentBase(e.CONTENT_EVENTS_URL, notifierHttp.url),
+                apiKey: notifierHttp.apiKey,
+              },
+            }
+          : {}),
       },
       audit: { adapter: e.AUDIT_ADAPTER, ...(auditHttp ? { http: auditHttp } : {}) },
       timeoutMs: e.INTEGRATION_TIMEOUT_MS,

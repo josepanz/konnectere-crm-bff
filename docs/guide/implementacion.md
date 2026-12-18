@@ -131,10 +131,10 @@ El pipeline (`deploy.yml`) hace este orden. Un `apply -k` suelto aplica Job y De
 
 El CRM es **consumidor** M2M: no expone `/internal/*`. Habla con dos servicios, cada uno con su clave:
 
-| Destino                | Adaptador               | Variables del CRM                  | Qué recibe                                                                     |
-| ---------------------- | ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
-| `konnectere-content`   | `NOTIFIER_ADAPTER=http` | `NOTIFIER_URL`, `NOTIFIER_API_KEY` | `POST /internal/messages` canal `inbox`, con `Idempotency-Key` determinística. |
-| `konnectere-admin-bff` | `AUDIT_ADAPTER=http`    | `AUDIT_URL`, `AUDIT_API_KEY`       | `POST /internal/audit-events` con `Idempotency-Key`.                           |
+| Destino                | Adaptador               | Variables del CRM                                            | Qué recibe                                                                                                                         |
+| ---------------------- | ----------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `konnectere-content`   | `NOTIFIER_ADAPTER=http` | `NOTIFIER_URL`, `NOTIFIER_API_KEY`, `CONTENT_EVENTS_ENABLED` | `PUT /internal/events/definitions` al arrancar y `POST /internal/events/emit` por hecho de negocio, con `Idempotency-Key` estable. |
+| `konnectere-admin-bff` | `AUDIT_ADAPTER=http`    | `AUDIT_URL`, `AUDIT_API_KEY`                                 | `POST /internal/audit-events` con `Idempotency-Key`.                                                                               |
 
 Pasos para conectar un destino nuevo:
 
@@ -337,3 +337,45 @@ flowchart LR
 ### 7.4 Pruebas
 
 `test/e2e/data-audit.e2e.test.ts` corre contra **Prisma 7 y Postgres reales**: create/update/borrado lógico por HTTP dejan actor, motivo, traza, IP y user-agent; las transacciones interactivas de los servicios comparten transacción; las escrituras sin contexto quedan como `system:`; los endpoints internos M2M (listado, historial, verify) y `PERMISSION_DENIED` en el outbox; y con `DATA_AUDIT_ENABLED=false` no se monta nada.
+
+## 8. Eventos de negocio y motor de reglas de content
+
+El CRM **no decide a quién avisar**: emite un evento del catálogo `crm.*` con contexto y las reglas configuradas en content-web (destinatarios, canales, texto, acción) hacen el resto. Contrato completo: `docs/guide/reglas.md` de `konnectere-content`.
+
+### 8.1 Qué emite hoy
+
+| Evento                   | Cuándo                                                                | Contexto (`contextSchema`)                                                        |
+| ------------------------ | --------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `crm.deal.created`       | Alta de deal.                                                         | `deal.name`, `deal.stage`, `deal.amount`, `deal.currency`, `owner.id`.            |
+| `crm.deal.assigned`      | Deal asignado a **otra** persona (al crear o cambiar de responsable). | Lo anterior + `assignee.id`, `previousOwner.id` (sólo al reasignar).              |
+| `crm.deal.stage_changed` | `PATCH /deals/:id/stage` a otra etapa.                                | Lo del deal + `changes.stage.before`, `changes.stage.after`.                      |
+| `crm.deal.won` / `lost`  | El destino es una etapa `WON` / `LOST`.                               | Lo del deal + `deal.closedAt`.                                                    |
+| `crm.activity.assigned`  | Actividad (no automática) asignada a **otra** persona.                | `activity.subject`, `activity.type`, `activity.dueAt`, `owner.id`, `assignee.id`. |
+| `crm.activity.overdue`   | El escaneo (`OVERDUE_SCAN_SECONDS`) detecta una actividad vencida.    | `activity.subject`, `activity.type`, `activity.dueAt`, `owner.id`. Sin `actor`.   |
+| `crm.contact.created`    | Alta de contacto (la importación CSV masiva **no** emite).            | `contact.name`, `contact.jobTitle`, `owner.id`.                                   |
+
+El `resource` es `{type: deal|activity|contact, id}`; el `actor` es el usuario de la sesión. El contexto nunca lleva emails ni teléfonos. Un evento sin reglas activas queda en content como `NO_RULES` (no es un error).
+
+### 8.2 Cómo funciona
+
+1. **Declaración al arrancar** (`IntegrationsScheduler` -> `IntegrationsService.declareEvents`): `PUT /internal/events/definitions` con `CRM_EVENTS` (`src/integrations/events.ts`). Es _best-effort_: no bloquea el arranque, reintenta con backoff (5 s x 2^n, tope 5 min, 8 intentos) y se rinde sin tumbar el servicio. Un 4xx de contrato (p. ej. 403 por prefijo) no se reintenta. Re-declarar sólo actualiza el contrato (nombre, descripción, `contextSchema`); no pisa lo que ajusta el operador.
+2. **Emisión por outbox**: `IntegrationsService.emit` guarda la fila en `event_outbox` (tabla propia: procesador `processEventOutbox`, advisory lock 7304, `idempotencyKey` única, mismo backoff y retención que `outbox_event`) y la entrega de inmediato; si content cae, el worker reintenta con backoff. La `Idempotency-Key` es `<eventKey>:<dedupe>` (p. ej. `crm.deal.assigned:<dealId>:<versión>`, `crm.activity.overdue:<activityId>:<dueAt>`): estable por hecho, un reintento o un reproceso no duplica el aviso.
+3. **Reglas por defecto**: content siembra las que reproducen los avisos anteriores (hoy `crm.deal.assigned` -> `assignee.id`, acción "Ver deal"). Si borrás o editás una regla en content-web, no se vuelve a crear.
+
+### 8.3 Agregar un evento nuevo (paso a paso)
+
+Ejemplo: `crm.company.created`.
+
+1. **Catálogo**: sumá la definición a `CRM_EVENTS` (`src/integrations/events.ts`) con clave `crm.<entidad>.<acción>`, `resourceType` y un `contextSchema` completo: cada campo con `path`, `type` (`string|number|boolean|date|id|id[]`), `label` y `sample`. Las rutas con tipo `id` son las que las reglas podrán usar como destinatarios.
+2. **Contexto**: agregá un builder en `src/integrations/event-context.ts` (sin PII).
+3. **Emitir** donde ocurre el hecho, después de confirmar la escritura: `await this.integrations.emit(ctx, { eventKey, resource: {type, id}, context, dedupe })`. `dedupe` debe ser estable por hecho (`<id>:<version>` si el hecho incrementa la versión; algo único del hecho en un job). `emit` nunca lanza.
+4. **Tests**: unitario del builder y del catálogo (`src/integrations/events.test.ts`) y e2e en `test/e2e/integrations.e2e.test.ts` (el servidor falso recibe `/internal/events/emit`).
+5. **Desplegar** el CRM: al arrancar declara el evento y content lo muestra solo.
+6. **Configurar en content-web** (sin código): _Eventos_ -> `crm.company.created` aparece con su origen `crm`, el esquema de contexto y los canales por defecto -> _Reglas de este evento_ -> _Nueva regla_: destinatarios ("Del evento" con una ruta `id`, "Permiso", "Personas" o "Jerarquía"), canales y texto con variables (`Se creó {{company.name}}`), acción (`/crm/companies/{{resource.id}}`) -> _Vista previa_ (precargada con los `sample`) -> _Enviarme prueba_ -> activar. En _Ejecuciones_ se ve cada emisión, qué regla coincidió y a cuántos llegó por canal.
+
+### 8.4 Probar y diagnosticar
+
+- Local: `NOTIFIER_ADAPTER=log` imprime `evento <clave>` y `eventos declarados`; con `http` contra content local, revisá _Ejecuciones_ en content-web.
+- `CONTENT_EVENTS_ENABLED=false` apaga declaración y emisión (el CRM sigue funcionando; no hay avisos).
+- Orden de despliegue: **content primero** (con el motor y `EVENT_SOURCE_ALIASES=crm-bff=crm` si el id M2M es `crm-bff`), después el CRM. La migración `20261217130000_event_outbox` sólo crea la tabla `event_outbox` (aditiva; no toca enums ni `outbox_event`).
+- Compatibilidad en el despliegue (riesgos resueltos): (1) **rolling update**: las réplicas anteriores sólo leen `outbox_event`, así que nunca toman un evento nuevo ni lo mandan como auditoría; los eventos los procesa sólo la versión nueva. (2) **avisos en vuelo**: las filas `NOTIFICATION` que hayan quedado pendientes en `outbox_event` se siguen entregando por `POST /internal/messages` (`EventsPort.sendLegacyNotification`, **deprecado**); ya no se crean filas nuevas con ese kind. Con `CONTENT_EVENTS_ENABLED=false` esas filas no se pueden entregar y pasan a `DEAD`. Cuando `SELECT count(*) FROM outbox_event WHERE kind='NOTIFICATION' AND status='PENDING'` sea 0 en todos los ambientes, se puede retirar ese emisor.
