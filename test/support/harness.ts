@@ -120,7 +120,7 @@ export async function boot(env: Record<string, string> = {}): Promise<Harness> {
     user,
     async reset() {
       await prisma.$executeRawUnsafe(
-        'TRUNCATE "activity","deal","contact","company","stage","pipeline","tag","outbox_event" RESTART IDENTITY CASCADE',
+        'TRUNCATE "activity","deal","contact","company","stage","pipeline","tag","outbox_event","event_outbox" RESTART IDENTITY CASCADE',
       );
     },
     close: () => app.close(),

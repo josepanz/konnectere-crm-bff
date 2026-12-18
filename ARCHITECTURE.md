@@ -4,7 +4,7 @@
 
 ```
 HTTP -> guards globales -> controller (zod: parseOrBadRequest) -> service (Prisma) -> Postgres
-                                          \-> IntegrationsService -> Notifier/Audit (log | http + outbox)
+                                          \-> IntegrationsService -> Events/Audit (log | http + outbox)
 ```
 
 - **Módulos Nest por recurso** (`companies`, `contacts`, `deals`, `pipelines`, `activities`, `tags`, `dashboard`) con su
