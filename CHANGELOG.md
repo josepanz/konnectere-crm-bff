@@ -1,3 +1,9 @@
+## [1.5.1-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.5.0...v1.5.1-next.1) (2026-12-18)
+
+### Bug Fixes
+
+* **docker:** invalidar a diario la capa apk upgrade con OS_PATCH_EPOCH ([641b382](https://github.com/josepanz/konnectere-crm-bff/commit/641b382c315c63e0abf5ebc0b83478252672cae5))
+
 ## [1.5.1-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.5.0...v1.5.1-beta.1) (2026-12-18)
 
 ### Bug Fixes
