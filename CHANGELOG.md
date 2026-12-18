@@ -1,3 +1,14 @@
+## [1.5.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.4.0...v1.5.0) (2026-12-18)
+
+### Features
+
+* **integrations:** emitir eventos crm.* al motor de reglas de content en lugar de avisos directos ([1c782de](https://github.com/josepanz/konnectere-crm-bff/commit/1c782de48c9019f56d8868de4ee8f83ce048cce7))
+* **outbox:** sumar el tipo EVENT para eventos del motor de reglas ([5b472e4](https://github.com/josepanz/konnectere-crm-bff/commit/5b472e40a109564538017fd301fae1d5d5f18dfd))
+
+### Bug Fixes
+
+* **integrations:** cola event_outbox propia y entrega de avisos NOTIFICATION en vuelo ([2aecf68](https://github.com/josepanz/konnectere-crm-bff/commit/2aecf6806ecf9770d1e0d5e399dfdd32f94c8207))
+
 ## [1.5.0-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.4.0...v1.5.0-next.1) (2026-12-18)
 
 ### Features
