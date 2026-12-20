@@ -115,12 +115,13 @@ Política de reintentos del adaptador HTTP: los 5xx, errores de red, `401`, `403
 
 ## 10. Build args de la imagen
 
-| Build arg      | Default   | Descripción                                                |
-| -------------- | --------- | ---------------------------------------------------------- |
-| `NODE_VERSION` | `24`      | Imagen base.                                               |
-| `PNPM_VERSION` | `12.29.0` | pnpm del build.                                            |
-| `MODULE_ID`    | `crm`     | Usado por el `HEALTHCHECK` (`/api/<MODULE_ID>/v1/health`). |
-| `WITH_FCM`     | `false`   | Sin efecto en este BFF.                                    |
+| Build arg      | Default   | Descripción                                                                                                                                                                           |
+| -------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_VERSION` | `24`      | Imagen base.                                                                                                                                                                          |
+| `PNPM_VERSION` | `12.29.0` | pnpm del build.                                                                                                                                                                       |
+| `MODULE_ID`    | `crm`     | Usado por el `HEALTHCHECK` (`/api/<MODULE_ID>/v1/health`).                                                                                                                            |
+| `WITH_FCM`     | `false`   | Instala las dependencias opcionales (hoy solo las de OpenTelemetry).                                                                                                                  |
+| `WITH_OTEL`    | `false`   | Incluye `@opentelemetry/*` para poder arrancar con `OTEL_ENABLED=true` ([observabilidad](https://github.com/josepanz/konnectere-platform/blob/develop/docs/guide/observabilidad.md)). |
 
 Token para dependencias privadas: `NPM_TOKEN` como secret de build. No queda en la imagen.
 
