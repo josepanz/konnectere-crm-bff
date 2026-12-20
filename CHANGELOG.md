@@ -1,3 +1,9 @@
+## [1.6.0-beta.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.6.0-beta.1...v1.6.0-beta.2) (2026-12-20)
+
+### Features
+
+* **observabilidad:** adoptar TelemetryModule opcional y traceId en los logs ([9b42778](https://github.com/josepanz/konnectere-crm-bff/commit/9b427789dac0b59968365fa71a1ad4298ca2863e))
+
 ## [1.6.0-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.5.1...v1.6.0-beta.1) (2026-12-20)
 
 ### Features
