@@ -1,3 +1,10 @@
+## [1.6.0-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.5.1...v1.6.0-next.1) (2026-12-21)
+
+### Features
+
+* **app:** exponer createApp y AppModule para el modo de un solo proceso ([d26d448](https://github.com/josepanz/konnectere-crm-bff/commit/d26d448b3b7198c17cbd9a2112c7f44ce4b8e763))
+* **observabilidad:** adoptar TelemetryModule opcional y traceId en los logs ([9b42778](https://github.com/josepanz/konnectere-crm-bff/commit/9b427789dac0b59968365fa71a1ad4298ca2863e))
+
 ## [1.6.0-beta.2](https://github.com/josepanz/konnectere-crm-bff/compare/v1.6.0-beta.1...v1.6.0-beta.2) (2026-12-20)
 
 ### Features
