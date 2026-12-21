@@ -13,6 +13,7 @@ Base de la API: `/api/crm/v1`. Puerto local: `3003`.
 | [configuracion.md](./configuracion.md)     | Cada variable de entorno, adaptadores de notifier y audit (`none`, `log`, `http`), importación, outbox y tareas programadas.                                                                  |
 | [implementacion.md](./implementacion.md)   | Local (Docker y pnpm), migraciones y seed, despliegue con kustomize, integración M2M con content y admin, y alta de un endpoint.                                                              |
 | [diagramas.md](./diagramas.md)             | Escritura con concurrencia optimista, outbox asíncrono, importación en streaming y ER desde Prisma.                                                                                           |
+| [un-solo-proceso.md](./un-solo-proceso.md) | `createApp` / `AppModule` / `loadConfig` exportados (`./app`) para alojar este BFF junto a otros en un mismo proceso (free-tier), y riesgos de convivencia.                                   |
 | [troubleshooting.md](./troubleshooting.md) | Errores reales de configuración, sesión, versiones, datos, CSV, outbox (con consultas SQL), migraciones y despliegue, más inconsistencias.                                                    |
 
 ## Lectura rápida
