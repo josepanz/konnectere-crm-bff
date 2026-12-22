@@ -8,7 +8,12 @@ metadata:
 data:
   LOG_LEVEL: info
   TRUST_PROXY: 'true'
+  # Cookies y CSRF: mismos valores que konnectere-auth-bff (prefijo y Secure definen los nombres que se leen).
+  COOKIE_PREFIX: knx
   COOKIE_SECURE: 'true'
+  # Ajustar por ambiente: origen del shell (allowlist de origen en mutaciones con sesión).
+  APP_BASE_URL: https://app.example.test
+  CSRF_ALLOW_SAME_SITE: 'false'
   SWAGGER_ENABLED: 'false'
   SESSION_STRATEGY: redis
   # `log` no envía nada. Para integrar: NOTIFIER_ADAPTER=http + NOTIFIER_URL=http://konnectere-content/api/content/v1/internal/messages

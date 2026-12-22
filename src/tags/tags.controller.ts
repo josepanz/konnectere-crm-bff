@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SESSION_SECURITY_SCHEME } from '../common/swagger.js';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import { z } from 'zod';
 import { paginate, parseSort } from '../common/pagination.js';
@@ -44,7 +45,7 @@ const createTagSchema = z
   .strict();
 
 @ApiTags('tags')
-@ApiCookieAuth('knx_sid')
+@ApiCookieAuth(SESSION_SECURITY_SCHEME)
 @Controller('tags')
 export class TagsController {
   constructor(

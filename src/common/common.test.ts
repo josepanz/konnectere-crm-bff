@@ -120,6 +120,27 @@ describe('config', () => {
     expect(loadConfig({ ...base, NODE_ENV: 'production' }).swaggerEnabled).toBe(false);
   });
 
+  it('cookies y orígenes del env de la app (COOKIE_PREFIX, ALLOWED_ORIGINS, APP_BASE_URL)', () => {
+    const dev = loadConfig(base);
+    expect(dev.cookies).toEqual({ prefix: 'knx', secure: true });
+    expect(dev.origins).toEqual({ allowedOrigins: [], allowSameSite: false });
+    const acme = loadConfig({
+      ...base,
+      COOKIE_PREFIX: 'acme',
+      COOKIE_SECURE: 'false',
+      COOKIE_DOMAIN: '',
+      APP_BASE_URL: 'https://app.acme.test/',
+      CSRF_ALLOW_SAME_SITE: 'true',
+    });
+    expect(acme.cookies).toEqual({ prefix: 'acme', secure: false });
+    expect(acme.origins).toEqual({
+      allowedOrigins: ['https://app.acme.test'],
+      allowSameSite: true,
+    });
+    expect(() => loadConfig({ ...base, COOKIE_PREFIX: 'A-cme' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...base, ALLOWED_ORIGINS: 'nada' })).toThrow(ConfigError);
+  });
+
   it('trata las variables vacías como no definidas (.env.template)', () => {
     const cfg = loadConfig({ ...base, NOTIFIER_API_KEY: '', AUDIT_URL: '', SESSION_JWT_KEYS: '' });
     expect(cfg.integrations.audit.http).toBeUndefined();
