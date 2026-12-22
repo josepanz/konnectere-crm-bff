@@ -8,7 +8,7 @@ Referencia de **todos** los endpoints HTTP, extraída de `src/*/*.controller.ts`
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Prefijo                | `/api/crm/v1` (`GLOBAL_PREFIX`).                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Autenticación          | **Global**: `SessionGuard`, `CsrfGuard` y `PermissionsGuard` como `APP_GUARD`. Todo endpoint exige cookie `knx_sid`, salvo `/health` y `/health/ready` (`@Public`).                                                                                                                                                                                                                                                                                        |
-| CSRF                   | Métodos no seguros exigen `X-CSRF-Token` = cookie `knx_csrf`. Sin él: **403** `Token CSRF inválido`.                                                                                                                                                                                                                                                                                                                                                       |
+| CSRF                   | Métodos no seguros con sesión exigen un origen permitido (`Origin` del propio host o de `ALLOWED_ORIGINS`/`APP_BASE_URL`, o `Sec-Fetch-Site: same-origin`; si no, **403** `Origen de la solicitud no permitido`) y `X-CSRF-Token` = cookie CSRF (`__Host-knx_csrf` con `COOKIE_SECURE=true`, `knx_csrf` en http local). Sin él: **403** `Token CSRF inválido`. `/internal/*` (M2M) no lo exige.                                                            |
 | Permisos               | `@RequirePermissions(...)` en modo **any**: basta uno de la lista. `platform:admin` satisface todo. Sin permiso: **403** `Permisos insuficientes`.                                                                                                                                                                                                                                                                                                         |
 | Errores                | `application/problem+json`. Validación Zod: **400** con `errors`.                                                                                                                                                                                                                                                                                                                                                                                          |
 | Concurrencia optimista | Las escrituras de edición de `companies`, `contacts`, `deals`, `activities` y `pipelines` (`PATCH`, `PUT` de etapas) necesitan la **versión esperada**: header `If-Match: "<versión>"` (también acepta `W/"n"` o `n`) **o** campo `version` en el body. Si vienen ambos deben coincidir (**400**). Si no viene ninguno: **428** `Falta la versión esperada`. Si no coincide: **409** `El <entidad> fue modificado por otro usuario; recargue y reintente`. |
@@ -25,7 +25,8 @@ export CRM=http://localhost:3003/api/crm/v1
 export SID='<SID>'
 export CSRF='<CSRF>'
 export H_CSRF="X-CSRF-Token: $CSRF"
-export H_COOKIE="Cookie: knx_sid=$SID; knx_csrf=$CSRF"
+export H_COOKIE="Cookie: knx_sid=$SID; knx_csrf=$CSRF"   # __Host-knx_csrf con COOKIE_SECURE=true
+export H_ORIGIN="Origin: http://localhost:5173"          # APP_BASE_URL: las escrituras con sesión mandan Origin
 ```
 
 ## Índice
@@ -138,7 +139,7 @@ curl -s "$CRM/activities/0195c100-0000-7000-8000-000000000001" -H "$H_COOKIE"
 - **Respuesta:** `201` actividad. **400** validación. **422** referencia inexistente.
 
 ```bash
-curl -s -X POST "$CRM/activities" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: application/json' \
+curl -s -X POST "$CRM/activities" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'Content-Type: application/json' \
   -d '{"type":"CALL","subject":"Llamar a Ana","dueAt":"2026-12-15T15:00:00-03:00","contactId":"0195c200-0000-7000-8000-000000000002"}'
 ```
 
@@ -166,7 +167,7 @@ curl -s -X POST "$CRM/activities" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: 
 - **Respuesta:** `200` actividad actualizada.
 
 ```bash
-curl -s -X PATCH "$CRM/activities/0195c100-0000-7000-8000-000000000001" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X PATCH "$CRM/activities/0195c100-0000-7000-8000-000000000001" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'If-Match: "1"' -H 'Content-Type: application/json' -d '{"completed":true}'
 ```
 
@@ -193,7 +194,7 @@ curl -s -X PATCH "$CRM/activities/0195c100-0000-7000-8000-000000000001" -H "$H_C
 - **Respuesta:** `204`. **404** `... no encontrado`.
 
 ```bash
-curl -i -X DELETE "$CRM/activities/0195c100-0000-7000-8000-000000000003" -H "$H_COOKIE" -H "$H_CSRF"
+curl -i -X DELETE "$CRM/activities/0195c100-0000-7000-8000-000000000003" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN"
 ```
 
 ```http
@@ -335,7 +336,7 @@ curl -s "$CRM/companies/0195c300-0000-7000-8000-000000000001" -H "$H_COOKIE"
 - **Respuesta:** `201` empresa. **400** validación.
 
 ```bash
-curl -s -X POST "$CRM/companies" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: application/json' \
+curl -s -X POST "$CRM/companies" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'Content-Type: application/json' \
   -d '{"name":"Globex Industries","size":"LARGE","country":"us","website":"https://globex.example.test"}'
 ```
 
@@ -362,7 +363,7 @@ curl -s -X POST "$CRM/companies" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: a
 - **Body:** parcial de `POST` (`name` opcional) + `version`.
 
 ```bash
-curl -s -X PATCH "$CRM/companies/0195c300-0000-7000-8000-000000000009" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X PATCH "$CRM/companies/0195c300-0000-7000-8000-000000000009" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'If-Match: "1"' -H 'Content-Type: application/json' -d '{"industry":"Logística"}'
 ```
 
@@ -390,7 +391,7 @@ curl -s -X PATCH "$CRM/companies/0195c300-0000-7000-8000-000000000009" -H "$H_CO
 - **Respuesta:** `204`.
 
 ```bash
-curl -i -X DELETE "$CRM/companies/0195c300-0000-7000-8000-000000000009" -H "$H_COOKIE" -H "$H_CSRF"
+curl -i -X DELETE "$CRM/companies/0195c300-0000-7000-8000-000000000009" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN"
 ```
 
 ```http
@@ -460,7 +461,7 @@ Ana Pérez,ana.perez@example.test,+595 981 000000,Gerente de compras,Acme Corpor
 - **Respuesta:** `200 ImportReport` = `{ total, created, updated, unchanged, failed, errors: [{ row, field?, message }], errorsTruncated }`. `row` es el número de fila del archivo (la 1 es el encabezado). `failed` es el conteo real aunque `errors` esté truncado.
 
 ```bash
-curl -s -X POST "$CRM/contacts/import" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: text/csv' \
+curl -s -X POST "$CRM/contacts/import" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'Content-Type: text/csv' \
   --data-binary $'nombre,correo,empresa,etiquetas\nLuis Gómez,luis.gomez@example.test,Globex Industries,VIP\nSin Email,no-es-email,,\n'
 ```
 
@@ -516,7 +517,7 @@ curl -s "$CRM/contacts/0195c200-0000-7000-8000-000000000002" -H "$H_COOKIE"
 - **Respuesta:** `201` contacto. **409** `Ya existe un contacto con ese email`. **422** empresa o etiqueta inexistente.
 
 ```bash
-curl -s -X POST "$CRM/contacts" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: application/json' \
+curl -s -X POST "$CRM/contacts" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'Content-Type: application/json' \
   -d '{"name":"Luis Gómez","email":"Luis.Gomez@Example.test","companyId":"0195c300-0000-7000-8000-000000000009"}'
 ```
 
@@ -541,7 +542,7 @@ curl -s -X POST "$CRM/contacts" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: ap
 - **Body:** parcial de `POST` + `version`. **409** por email duplicado o versión.
 
 ```bash
-curl -s -X PATCH "$CRM/contacts/0195c200-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X PATCH "$CRM/contacts/0195c200-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'If-Match: "1"' -H 'Content-Type: application/json' -d '{"jobTitle":"Director comercial"}'
 ```
 
@@ -565,7 +566,7 @@ curl -s -X PATCH "$CRM/contacts/0195c200-0000-7000-8000-000000000010" -H "$H_COO
 - **Permiso:** `crm:contacts.write`. **CSRF:** sí. **If-Match:** obligatorio (428/409). **Respuesta:** `204`.
 
 ```bash
-curl -i -X DELETE "$CRM/contacts/0195c200-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF"
+curl -i -X DELETE "$CRM/contacts/0195c200-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN"
 ```
 
 ```http
@@ -730,7 +731,7 @@ curl -s "$CRM/deals/0195c400-0000-7000-8000-000000000004" -H "$H_COOKIE"
 - **Efecto:** si el owner no es el usuario de la sesión, se notifica al owner (`Se te asignó un deal`).
 
 ```bash
-curl -s -X POST "$CRM/deals" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: application/json' \
+curl -s -X POST "$CRM/deals" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'Content-Type: application/json' \
   -d '{"title":"Piloto Globex","amount":"1500.5","currency":"usd","companyId":"0195c300-0000-7000-8000-000000000009"}'
 ```
 
@@ -758,7 +759,7 @@ curl -s -X POST "$CRM/deals" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: appli
 - **Body** (parcial, `.strict()`): `title`, `amount`, `currency`, `probability`, `expectedCloseDate`, `companyId`, `contactId`, `ownerId`, `tagIds`, `version`. **No** cambia la etapa: usar `PATCH /deals/:id/stage`.
 
 ```bash
-curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'If-Match: "1"' -H 'Content-Type: application/json' -d '{"amount":"2000"}'
 ```
 
@@ -786,7 +787,7 @@ curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010" -H "$H_COOKIE
 - **Respuesta:** `200` deal actualizado. **422** `La etapa indicada no existe en el pipeline`. **409** versión.
 
 ```bash
-curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010/stage" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010/stage" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'If-Match: "2"' -H 'Content-Type: application/json' -d '{"stageId":"0195c610-0000-7000-8000-000000000003"}'
 ```
 
@@ -809,7 +810,7 @@ curl -s -X PATCH "$CRM/deals/0195c400-0000-7000-8000-000000000010/stage" -H "$H_
 - **Permiso:** `crm:deals.write`. **CSRF:** sí. **If-Match:** obligatorio (428/409). **Respuesta:** `204`.
 
 ```bash
-curl -i -X DELETE "$CRM/deals/0195c400-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF"
+curl -i -X DELETE "$CRM/deals/0195c400-0000-7000-8000-000000000010" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN"
 ```
 
 ```http
@@ -919,7 +920,7 @@ curl -s "$CRM/pipelines/0195c600-0000-7000-8000-000000000001" -H "$H_COOKIE"
 - **Respuesta:** `201` pipeline con etapas.
 
 ```bash
-curl -s -X POST "$CRM/pipelines" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: application/json' \
+curl -s -X POST "$CRM/pipelines" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'Content-Type: application/json' \
   -d '{"name":"Partners","stages":[{"name":"Contacto","defaultProbability":20,"kind":"OPEN"},{"name":"Firmado","defaultProbability":100,"kind":"WON"}]}'
 ```
 
@@ -956,7 +957,7 @@ curl -s -X POST "$CRM/pipelines" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: a
 - **Body:** `name` (opcional), `isDefault` (opcional), `version`.
 
 ```bash
-curl -s -X PATCH "$CRM/pipelines/0195c600-0000-7000-8000-000000000002" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X PATCH "$CRM/pipelines/0195c600-0000-7000-8000-000000000002" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'If-Match: "1"' -H 'Content-Type: application/json' -d '{"name":"Partners LATAM"}'
 ```
 
@@ -976,7 +977,7 @@ curl -s -X PATCH "$CRM/pipelines/0195c600-0000-7000-8000-000000000002" -H "$H_CO
 - **Respuesta:** `204`. **409** `El pipeline tiene deals; muévalos antes de eliminarlo`.
 
 ```bash
-curl -i -X DELETE "$CRM/pipelines/0195c600-0000-7000-8000-000000000002" -H "$H_COOKIE" -H "$H_CSRF"
+curl -i -X DELETE "$CRM/pipelines/0195c600-0000-7000-8000-000000000002" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN"
 ```
 
 ```http
@@ -994,7 +995,7 @@ Content-Type: application/problem+json
 - **Respuesta:** `201` pipeline actualizado.
 
 ```bash
-curl -s -X POST "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X POST "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'Content-Type: application/json' -d '{"name":"Negociación","defaultProbability":70,"kind":"OPEN"}'
 ```
 
@@ -1032,7 +1033,7 @@ curl -s -X POST "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages" -H 
 - **Respuesta:** `200` pipeline con el nuevo orden.
 
 ```bash
-curl -s -X PUT "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/order" -H "$H_COOKIE" -H "$H_CSRF" \
+curl -s -X PUT "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/order" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" \
   -H 'Content-Type: application/json' -d '{"stageIds":["0195c610-0000-7000-8000-000000000012","0195c610-0000-7000-8000-000000000010"]}'
 ```
 
@@ -1071,7 +1072,7 @@ curl -s -X PUT "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/order
 
 ```bash
 curl -s -X PATCH "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/0195c610-0000-7000-8000-000000000012" \
-  -H "$H_COOKIE" -H "$H_CSRF" -H 'If-Match: "1"' -H 'Content-Type: application/json' -d '{"defaultProbability":75}'
+  -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'If-Match: "1"' -H 'Content-Type: application/json' -d '{"defaultProbability":75}'
 ```
 
 ```json
@@ -1099,7 +1100,7 @@ curl -s -X PATCH "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/019
 - **Respuesta:** `204`. **409** `La etapa tiene deals; muévalos antes de eliminarla` o `No se puede eliminar la única etapa`. **404** `Etapa no encontrada`.
 
 ```bash
-curl -i -X DELETE "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/0195c610-0000-7000-8000-000000000012" -H "$H_COOKIE" -H "$H_CSRF"
+curl -i -X DELETE "$CRM/pipelines/0195c600-0000-7000-8000-000000000002/stages/0195c610-0000-7000-8000-000000000012" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN"
 ```
 
 ```http
@@ -1136,7 +1137,7 @@ curl -s "$CRM/tags" -H "$H_COOKIE"
 - **Respuesta:** `201 Tag`. **409** `Ya existe una etiqueta con ese nombre`.
 
 ```bash
-curl -s -X POST "$CRM/tags" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: application/json' -d '{"name":"Estratégico","color":"#2563eb"}'
+curl -s -X POST "$CRM/tags" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN" -H 'Content-Type: application/json' -d '{"name":"Estratégico","color":"#2563eb"}'
 ```
 
 ```json
@@ -1150,7 +1151,7 @@ curl -s -X POST "$CRM/tags" -H "$H_COOKIE" -H "$H_CSRF" -H 'Content-Type: applic
 - **Respuesta:** `204`. **404** `Etiqueta no encontrada`.
 
 ```bash
-curl -i -X DELETE "$CRM/tags/0195c500-0000-7000-8000-000000000003" -H "$H_COOKIE" -H "$H_CSRF"
+curl -i -X DELETE "$CRM/tags/0195c500-0000-7000-8000-000000000003" -H "$H_COOKIE" -H "$H_CSRF" -H "$H_ORIGIN"
 ```
 
 ```http
