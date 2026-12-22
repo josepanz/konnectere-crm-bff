@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ALL_PERMISSIONS, boot, type Harness, type TestUser } from '../support/harness.js';
+import {
+  ALL_PERMISSIONS,
+  boot,
+  TEST_ORIGIN,
+  type Harness,
+  type TestUser,
+} from '../support/harness.js';
 
 // Auditoría de datos contra Prisma 7 y Postgres reales (el CI de este repo ya levanta Postgres): valida `auditPrisma`,
 // el trigger, los endpoints internos M2M y el evento PERMISSION_DENIED por outbox.
@@ -191,6 +197,7 @@ describe('CSRF y rutas internas', () => {
       .anonymous()
       .post('/api/crm/v1/companies')
       .set('Cookie', admin.cookie)
+      .set('Origin', TEST_ORIGIN)
       .send({ name: 'X' })
       .expect(403);
     await h.anonymous().post('/api/crm/v1/internal/data-audit/verify').send({}).expect(401);

@@ -14,9 +14,9 @@ sequenceDiagram
     participant DB as Postgres (crm)
 
     U->>SH: Edita un contacto (versión 3 en pantalla)
-    SH->>CR: PATCH /api/crm/v1/contacts/:id<br/>Cookie knx_sid + X-CSRF-Token + If-Match: "3"
+    SH->>CR: PATCH /api/crm/v1/contacts/:id<br/>Cookie knx_sid + Origin + X-CSRF-Token + If-Match: "3"
     CR->>ST: SessionGuard (APP_GUARD): GET knx:sess:<sid>
-    CR->>CR: CsrfGuard (sólo métodos no seguros)
+    CR->>CR: CsrfGuard (sólo métodos no seguros): Origin permitido + double-submit
     CR->>CR: PermissionsGuard: crm:contacts.write
     CR->>CR: parseOrBadRequest (Zod .strict())
     CR->>CR: expectedVersion(If-Match, body.version) → 3

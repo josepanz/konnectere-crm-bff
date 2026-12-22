@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ALL_PERMISSIONS, boot, type Harness, type TestUser } from '../support/harness.js';
+import {
+  ALL_PERMISSIONS,
+  boot,
+  TEST_ORIGIN,
+  type Harness,
+  type TestUser,
+} from '../support/harness.js';
 
 let h: Harness;
 let admin: TestUser;
@@ -47,9 +53,71 @@ describe('autenticación, CSRF y permisos', () => {
       .anonymous()
       .post('/api/crm/v1/companies')
       .set('Cookie', admin.cookie)
+      .set('Origin', TEST_ORIGIN)
       .send({ name: 'Acme' })
       .expect(403);
     expect(res.body.detail).toMatch(/CSRF/);
+  });
+
+  describe('origen en mutaciones con sesión', () => {
+    const post = (u: TestUser) =>
+      h
+        .anonymous()
+        .post('/api/crm/v1/companies')
+        .set('Cookie', u.cookie)
+        .set('X-CSRF-Token', u.csrf);
+
+    it('Origin de APP_BASE_URL o same-origin pasan; ajeno, cross-site, same-site y sin cabeceras => 403', async () => {
+      await post(admin).set('Origin', TEST_ORIGIN).send({ name: 'Por origen' }).expect(201);
+      await post(admin)
+        .set('Sec-Fetch-Site', 'same-origin')
+        .send({ name: 'Por fetch-site' })
+        .expect(201);
+      const foreign = await post(admin)
+        .set('Origin', 'https://evil.acme.test')
+        .send({ name: 'X' })
+        .expect(403);
+      expect(foreign.headers['content-type']).toMatch(/application\/problem\+json/);
+      expect(foreign.body.detail).toMatch(/Origen/);
+      await post(admin).set('Sec-Fetch-Site', 'cross-site').send({ name: 'X' }).expect(403);
+      await post(admin).set('Sec-Fetch-Site', 'same-site').send({ name: 'X' }).expect(403);
+      await post(admin).send({ name: 'X' }).expect(403);
+    });
+
+    it('COOKIE_PREFIX=acme: lee acme_sid y __Host-acme_csrf; los nombres knx_* no sirven', async () => {
+      const acme = await boot({ COOKIE_PREFIX: 'acme', ALLOWED_ORIGINS: 'https://crm.acme.test' });
+      try {
+        expect(acme.cookieNames).toEqual({ session: 'acme_sid', csrf: '__Host-acme_csrf' });
+        const u = acme.user('acme', ALL_PERMISSIONS);
+        const http = () => acme.anonymous();
+        await http()
+          .get('/api/crm/v1/companies')
+          .set('Cookie', u.cookie.replace('acme_sid', 'knx_sid'))
+          .expect(401);
+        const create = (cookie: string, origin: string) =>
+          http()
+            .post('/api/crm/v1/companies')
+            .set('Cookie', cookie)
+            .set('X-CSRF-Token', u.csrf)
+            .set('Origin', origin)
+            .send({ name: 'Acme' });
+        await create(u.cookie, 'https://crm.acme.test').expect(201);
+        // ALLOWED_ORIGINS reemplaza al origen de APP_BASE_URL.
+        await create(u.cookie, TEST_ORIGIN).expect(403);
+        // La CSRF sin `__Host-` no se acepta cuando la configuración la exige.
+        await create(
+          u.cookie.replace('__Host-acme_csrf', 'acme_csrf'),
+          'https://crm.acme.test',
+        ).expect(403);
+        const docs = await http().get('/api/crm/v1/docs-json').expect(200);
+        expect(docs.body.components.securitySchemes.session).toMatchObject({
+          in: 'cookie',
+          name: 'acme_sid',
+        });
+      } finally {
+        await acme.close();
+      }
+    });
   });
 
   it('un viewer lee pero no escribe (403) ni importa ni configura pipelines', async () => {

@@ -1,11 +1,12 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SESSION_SECURITY_SCHEME } from '../common/swagger.js';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import { parseOrBadRequest } from '../common/zod.js';
 import { DashboardService, dashboardQuery } from './dashboard.service.js';
 
 @ApiTags('dashboard')
-@ApiCookieAuth('knx_sid')
+@ApiCookieAuth(SESSION_SECURITY_SCHEME)
 @Controller('dashboard')
 export class DashboardController {
   constructor(private readonly dashboard: DashboardService) {}

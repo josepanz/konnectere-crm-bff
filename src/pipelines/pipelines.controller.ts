@@ -12,6 +12,7 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SESSION_SECURITY_SCHEME } from '../common/swagger.js';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
 import { expectedVersion } from '../common/optimistic.js';
@@ -31,7 +32,7 @@ const stageParams = z.object({ id: z.uuid(), stageId: z.uuid() });
 type Headers_ = Record<string, string | string[] | undefined>;
 
 @ApiTags('pipelines')
-@ApiCookieAuth('knx_sid')
+@ApiCookieAuth(SESSION_SECURITY_SCHEME)
 @Controller('pipelines')
 export class PipelinesController {
   constructor(private readonly pipelines: PipelinesService) {}
