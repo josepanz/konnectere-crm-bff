@@ -15,6 +15,7 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SESSION_SECURITY_SCHEME } from '../common/swagger.js';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import type { Request, Response } from 'express';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
@@ -27,7 +28,7 @@ import { ContactsService } from './contacts.service.js';
 type Headers_ = Record<string, string | string[] | undefined>;
 
 @ApiTags('contacts')
-@ApiCookieAuth('knx_sid')
+@ApiCookieAuth(SESSION_SECURITY_SCHEME)
 @Controller('contacts')
 export class ContactsController {
   constructor(

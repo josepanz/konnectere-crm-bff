@@ -12,6 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SESSION_SECURITY_SCHEME } from '../common/swagger.js';
 import { RequirePermissions } from '@konnectere/bff-kit';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
 import { expectedVersion } from '../common/optimistic.js';
@@ -27,7 +28,7 @@ import { ActivitiesService } from './activities.service.js';
 type Headers_ = Record<string, string | string[] | undefined>;
 
 @ApiTags('activities')
-@ApiCookieAuth('knx_sid')
+@ApiCookieAuth(SESSION_SECURITY_SCHEME)
 @Controller()
 export class ActivitiesController {
   constructor(private readonly activities: ActivitiesService) {}

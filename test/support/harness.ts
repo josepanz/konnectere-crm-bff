@@ -1,11 +1,13 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import type { StoredSession } from '@konnectere/bff-kit';
+import { cookieNamesFromEnv, type StoredSession } from '@konnectere/bff-kit';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp, GLOBAL_PREFIX } from '../../src/bootstrap.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
-import { testEnv } from './env.js';
+import { TEST_ORIGIN, testEnv } from './env.js';
+
+export { TEST_ORIGIN } from './env.js';
 
 export const BASE = `/${GLOBAL_PREFIX}`;
 
@@ -40,9 +42,11 @@ export interface TestUser {
 
 export interface Harness {
   app: NestExpressApplication;
+  /** Nombres de cookie de la configuración (`knx_sid`, `__Host-knx_csrf` por defecto). */
+  cookieNames: { session: string; csrf: string };
   prisma: PrismaService;
   redis: FakeRedis;
-  /** Agente HTTP autenticado como `user` (cookie de sesión + CSRF). */
+  /** Agente HTTP autenticado como `user` (cookie de sesión; en mutaciones, CSRF y `Origin` del shell). */
   as(user: TestUser): Agent;
   anonymous(): request.Agent;
   user(name: string, permissions: readonly string[]): TestUser;
@@ -60,8 +64,10 @@ export interface Agent {
 
 export async function boot(env: Record<string, string> = {}): Promise<Harness> {
   const redis = new FakeRedis();
+  const appEnv = testEnv(env);
+  const cookieNames = cookieNamesFromEnv(appEnv);
   const moduleRef = await Test.createTestingModule({
-    imports: [AppModule.forRoot({ env: testEnv(env), redis, scheduler: false })],
+    imports: [AppModule.forRoot({ env: appEnv, redis, scheduler: false })],
   }).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app, 'test');
@@ -90,7 +96,7 @@ export async function boot(env: Record<string, string> = {}): Promise<Harness> {
     redis.data.set(`knx:sess:${sid}`, JSON.stringify(session));
     return {
       userId: session.userId,
-      cookie: `knx_sid=${sid}; knx_csrf=csrf-${name}`,
+      cookie: `${cookieNames.session}=${sid}; ${cookieNames.csrf}=csrf-${name}`,
       csrf: `csrf-${name}`,
     };
   };
@@ -100,7 +106,7 @@ export async function boot(env: Record<string, string> = {}): Promise<Harness> {
       (method: 'get' | 'post' | 'patch' | 'put' | 'delete') =>
       (path: string): request.Test => {
         const req = http[method](`${BASE}${path}`).set('Cookie', u.cookie);
-        return method === 'get' ? req : req.set('X-CSRF-Token', u.csrf);
+        return method === 'get' ? req : req.set('X-CSRF-Token', u.csrf).set('Origin', TEST_ORIGIN);
       };
     return {
       get: wrap('get'),
@@ -113,6 +119,7 @@ export async function boot(env: Record<string, string> = {}): Promise<Harness> {
 
   return {
     app,
+    cookieNames,
     prisma,
     redis,
     as,
