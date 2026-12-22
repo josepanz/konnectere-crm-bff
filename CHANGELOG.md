@@ -1,3 +1,13 @@
+## [1.7.0-beta.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.6.0...v1.7.0-beta.1) (2026-12-22)
+
+### Features
+
+* **session:** cookies con prefijo configurable y validación de origen ([218319e](https://github.com/josepanz/konnectere-crm-bff/commit/218319ea805dc836f875d4e345f8b2bf9c2e550c))
+
+### Bug Fixes
+
+* **deps:** mysql2 >=3.25.0 por GHSA-f763-mv98-7rv9 (transitiva de prisma) ([1d72330](https://github.com/josepanz/konnectere-crm-bff/commit/1d723306c2653a7443fbf03efa9e7ff3fda74ddf))
+
 ## [1.6.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.5.1...v1.6.0) (2026-12-21)
 
 ### Features
