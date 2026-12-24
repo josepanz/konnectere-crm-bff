@@ -1,3 +1,9 @@
+## [1.8.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.7.0...v1.8.0) (2026-12-24)
+
+### Features
+
+* **cookies:** sesión __Host-<prefijo>_sid con bff-kit 1.16 ([69b694e](https://github.com/josepanz/konnectere-crm-bff/commit/69b694ea65a3da66e90372926a9e073f785699e3))
+
 ## [1.8.0-next.1](https://github.com/josepanz/konnectere-crm-bff/compare/v1.7.0...v1.8.0-next.1) (2026-12-24)
 
 ### Features
