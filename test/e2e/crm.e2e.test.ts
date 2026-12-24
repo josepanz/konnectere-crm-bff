@@ -84,15 +84,20 @@ describe('autenticación, CSRF y permisos', () => {
       await post(admin).send({ name: 'X' }).expect(403);
     });
 
-    it('COOKIE_PREFIX=acme: lee acme_sid y __Host-acme_csrf; los nombres knx_* no sirven', async () => {
+    it('COOKIE_PREFIX=acme: lee __Host-acme_sid y __Host-acme_csrf; los nombres knx_* no sirven', async () => {
       const acme = await boot({ COOKIE_PREFIX: 'acme', ALLOWED_ORIGINS: 'https://crm.acme.test' });
       try {
-        expect(acme.cookieNames).toEqual({ session: 'acme_sid', csrf: '__Host-acme_csrf' });
+        expect(acme.cookieNames).toEqual({ session: '__Host-acme_sid', csrf: '__Host-acme_csrf' });
         const u = acme.user('acme', ALL_PERMISSIONS);
         const http = () => acme.anonymous();
         await http()
           .get('/api/crm/v1/companies')
-          .set('Cookie', u.cookie.replace('acme_sid', 'knx_sid'))
+          .set('Cookie', u.cookie.replace('__Host-acme_sid', '__Host-knx_sid'))
+          .expect(401);
+        // La sesión sin `__Host-` (la que podría plantar un subdominio) tampoco autentica.
+        await http()
+          .get('/api/crm/v1/companies')
+          .set('Cookie', u.cookie.replace('__Host-acme_sid', 'acme_sid'))
           .expect(401);
         const create = (cookie: string, origin: string) =>
           http()
@@ -112,7 +117,7 @@ describe('autenticación, CSRF y permisos', () => {
         const docs = await http().get('/api/crm/v1/docs-json').expect(200);
         expect(docs.body.components.securitySchemes.session).toMatchObject({
           in: 'cookie',
-          name: 'acme_sid',
+          name: '__Host-acme_sid',
         });
       } finally {
         await acme.close();

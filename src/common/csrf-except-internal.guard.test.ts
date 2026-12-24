@@ -51,7 +51,7 @@ const post = (url: string, headers: Record<string, string>) =>
 describe('CsrfGuardExceptInternal (subclase de CsrfGuard)', () => {
   it('fuera de /internal valida origen y double-submit con los nombres configurados', async () => {
     const { guard, events } = await guardFor({ APP_BASE_URL: ORIGIN });
-    const cookie = 'knx_sid=s1; __Host-knx_csrf=t1';
+    const cookie = '__Host-knx_sid=s1; __Host-knx_csrf=t1';
     const ok = { cookie, 'x-csrf-token': 't1', host: 'crm.internal' };
     expect(guard.canActivate(post('/api/crm/v1/companies', { ...ok, origin: ORIGIN }))).toBe(true);
     expect(
@@ -69,7 +69,7 @@ describe('CsrfGuardExceptInternal (subclase de CsrfGuard)', () => {
       guard.canActivate(
         post('/api/crm/v1/companies', {
           ...ok,
-          cookie: 'knx_sid=s1; knx_csrf=t1',
+          cookie: '__Host-knx_sid=s1; knx_csrf=t1',
           origin: ORIGIN,
         }),
       ),
