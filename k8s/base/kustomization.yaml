@@ -16,5 +16,5 @@ labels:
     includeSelectors: true
 images:
   - name: konnectere-crm-bff
-    newName: ghcr.io/josepanz/konnectere-crm-bff
+    newName: ghcr.io/konnectere/konnectere-crm-bff
     newTag: 0.0.0
