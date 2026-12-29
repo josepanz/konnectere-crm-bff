@@ -1,13 +1,13 @@
 # konnectere-crm-bff
 
-[![CI](https://github.com/josepanz/konnectere-crm-bff/actions/workflows/ci.yml/badge.svg)](https://github.com/josepanz/konnectere-crm-bff/actions/workflows/ci.yml)
+[![CI](https://github.com/konnectere/konnectere-crm-bff/actions/workflows/ci.yml/badge.svg)](https://github.com/konnectere/konnectere-crm-bff/actions/workflows/ci.yml)
 ![node](https://img.shields.io/badge/node-%3E%3D24-339933)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 
-BFF NestJS del dominio **CRM** de [Konnectere](https://github.com/josepanz/konnectere-platform): empresas, contactos,
+BFF NestJS del dominio **CRM** de [Konnectere](https://github.com/konnectere/konnectere-platform): empresas, contactos,
 deals con pipelines configurables, actividades, etiquetas, dashboard e import/export CSV. Es el **dominio de ejemplo**
 que muestra cómo construir un módulo de negocio (ERP/CRM) sobre la plataforma; su MFE es
-[`konnectere-crm-web`](https://github.com/josepanz/konnectere-crm-web).
+[`konnectere-crm-web`](https://github.com/konnectere/konnectere-crm-web).
 
 > **English (short):** NestJS 12 BFF for the CRM example domain. Prisma 7 + Postgres, session from `@konnectere/bff-kit`
 > (cookie `knx_sid` + CSRF), per-handler permissions, optimistic concurrency (`If-Match`/`version` -> 409), cursor
@@ -171,7 +171,7 @@ alojado en un mismo proceso decide por su cuenta; el SDK es uno por proceso.
   cliente no mandó uno.
 
 Guía completa (variables, visor local con Jaeger, flujo de punta a punta):
-[konnectere-platform/docs/guide/observabilidad.md](https://github.com/josepanz/konnectere-platform/blob/develop/docs/guide/observabilidad.md).
+[konnectere-platform/docs/guide/observabilidad.md](https://github.com/konnectere/konnectere-platform/blob/develop/docs/guide/observabilidad.md).
 
 ## Docker y Kubernetes
 
@@ -180,5 +180,5 @@ Guía completa (variables, visor local con Jaeger, flujo de punta a punta):
 
 ## Releases
 
-semantic-release: `master` = estable (`latest`), `qa` = `X.Y.Z-next.N`, `develop` = `X.Y.Z-beta.N`. Imágenes en `ghcr.io/josepanz/konnectere-crm-bff`
+semantic-release: `master` = estable (`latest`), `qa` = `X.Y.Z-next.N`, `develop` = `X.Y.Z-beta.N`. Imágenes en `ghcr.io/konnectere/konnectere-crm-bff`
 con la versión exacta y el tag móvil `latest`/`next`/`beta` según la rama.
