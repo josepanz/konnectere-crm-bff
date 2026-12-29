@@ -110,13 +110,13 @@ LIMIT 20;
 
 ## I. Health y despliegue
 
-| Síntoma                                      | Causa                                                             | Solución                                                                           |
-| -------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `/health/ready` en `503` con `postgres`      | Base inaccesible.                                                 | Revisar `DATABASE_URL`, el Secret y la NetworkPolicy.                              |
-| `/health/ready` en `503` con `redis`         | Redis inaccesible (cuando hay cliente).                           | Revisar `REDIS_URL` y la red.                                                      |
-| `Job` de migración en `Error`                | La migración falló. El Deployment **no** se actualiza (ADR 0013). | `kubectl logs job/konnectere-crm-bff-migrate`, corregir y redeployar.              |
-| `pnpm install` → 401/403 sobre `@josepanz/*` | Falta token `read:packages`.                                      | `env "npm_config_//npm.pkg.github.com/:_authToken=$(gh auth token)" pnpm install`. |
-| `host.docker.internal` no resuelve (Linux)   | Alias no definido.                                                | `extra_hosts: ["host.docker.internal:host-gateway"]`.                              |
+| Síntoma                                        | Causa                                                             | Solución                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `/health/ready` en `503` con `postgres`        | Base inaccesible.                                                 | Revisar `DATABASE_URL`, el Secret y la NetworkPolicy.                              |
+| `/health/ready` en `503` con `redis`           | Redis inaccesible (cuando hay cliente).                           | Revisar `REDIS_URL` y la red.                                                      |
+| `Job` de migración en `Error`                  | La migración falló. El Deployment **no** se actualiza (ADR 0013). | `kubectl logs job/konnectere-crm-bff-migrate`, corregir y redeployar.              |
+| `pnpm install` → 401/403 sobre `@konnectere/*` | Falta token `read:packages`.                                      | `env "npm_config_//npm.pkg.github.com/:_authToken=$(gh auth token)" pnpm install`. |
+| `host.docker.internal` no resuelve (Linux)     | Alias no definido.                                                | `extra_hosts: ["host.docker.internal:host-gateway"]`.                              |
 
 ## J. Auditoría de datos y eventos
 
