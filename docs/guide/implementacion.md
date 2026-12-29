@@ -2,9 +2,9 @@
 
 Guía paso a paso: levantar en local, migrar y sembrar, desplegar en Kubernetes, integrar con content y admin por M2M y agregar un endpoint.
 
-Referencias: [ADR 0013](https://github.com/josepanz/konnectere-platform/blob/develop/docs/adr/0013-migraciones-como-job-e-imagen-minima.md),
-[ADR 0004](https://github.com/josepanz/konnectere-platform/blob/develop/docs/adr/0004-sesion-redis-cookie-csrf.md),
-[ADR 0005](https://github.com/josepanz/konnectere-platform/blob/develop/docs/adr/0005-permisos.md).
+Referencias: [ADR 0013](https://github.com/konnectere/konnectere-platform/blob/develop/docs/adr/0013-migraciones-como-job-e-imagen-minima.md),
+[ADR 0004](https://github.com/konnectere/konnectere-platform/blob/develop/docs/adr/0004-sesion-redis-cookie-csrf.md),
+[ADR 0005](https://github.com/konnectere/konnectere-platform/blob/develop/docs/adr/0005-permisos.md).
 
 ---
 
@@ -15,7 +15,7 @@ Referencias: [ADR 0013](https://github.com/josepanz/konnectere-platform/blob/dev
 | Node.js                                       | `>= 24`     | Runtime.                                                                                                    |
 | pnpm                                          | `12.29.0`   | **Único gestor de paquetes.**                                                                               |
 | Docker Desktop                                | reciente    | Stack local (opcional para `pnpm dev`).                                                                     |
-| GitHub CLI (`gh`)                             | autenticado | Token `read:packages` para `@josepanz/*`.                                                                   |
+| GitHub CLI (`gh`)                             | autenticado | Token `read:packages` para `@konnectere/*`.                                                                 |
 | `konnectere-auth-bff`                         | corriendo   | Emite las sesiones que este BFF lee.                                                                        |
 | `konnectere-content` y `konnectere-admin-bff` | opcionales  | Destinos de notificaciones y auditoría si los adaptadores son `http`. Con `log` o `none` no son necesarios. |
 | PostgreSQL con `pg_trgm`                      | —           | La migración la crea (`CREATE EXTENSION IF NOT EXISTS pg_trgm`). El rol debe poder crear extensiones.       |
@@ -87,7 +87,7 @@ pnpm exec vitest run --project e2e test/e2e/crm.e2e.test.ts
 
 ## 3. Migraciones (ADR 0013)
 
-- El runtime **no migra**. La migración corre con el target `migrate` de la misma imagen (`prisma migrate deploy`), publicado como `ghcr.io/josepanz/konnectere-crm-bff-migrate`.
+- El runtime **no migra**. La migración corre con el target `migrate` de la misma imagen (`prisma migrate deploy`), publicado como `ghcr.io/konnectere/konnectere-crm-bff-migrate`.
 - En Kubernetes es un **Job** (`k8s/components/migrate`). El pipeline borra el Job anterior, aplica sólo el Job, espera a que termine y después aplica el resto. Si falla, el Deployment no cambia.
 - **Expandir/contraer**: el rollout convive versiones. Las migraciones deben ser compatibles con la versión previa.
 - Migraciones nuevas sólo con `pnpm db:migrate:dev` en local. No resetear bases compartidas.
