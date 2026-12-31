@@ -7,6 +7,7 @@ import type { Ctx } from '../common/ctx.js';
 import { csvLine } from '../common/csv.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ownerScope, type OwnerScope } from '../common/ownership.js';
 import { contactWhere } from './contacts.service.js';
 import { importRowSchema, type ContactQuery } from './contact.dto.js';
 
@@ -152,6 +153,7 @@ export class ContactImportService {
 
     const companies = new Map<string, string>();
     const tags = new Map<string, string>();
+    const scope = ownerScope(ctx, 'contacts');
 
     for await (const item of parser as AsyncIterable<{
       record: Record<string, string>;
@@ -169,7 +171,7 @@ export class ContactImportService {
         continue;
       }
       try {
-        const outcome = await this.upsertRow(ctx, parsed.data, companies, tags);
+        const outcome = await this.upsertRow(ctx, parsed.data, { companies, tags, scope });
         report[outcome] += 1;
       } catch (error) {
         fail(line, error instanceof Error ? 'No se pudo guardar la fila' : 'error desconocido');
@@ -195,9 +197,9 @@ export class ContactImportService {
   private async upsertRow(
     ctx: Ctx,
     row: ImportRow,
-    companies: Map<string, string>,
-    tags: Map<string, string>,
+    caches: { companies: Map<string, string>; tags: Map<string, string>; scope: OwnerScope },
   ): Promise<'created' | 'updated' | 'unchanged'> {
+    const { companies, tags, scope } = caches;
     const companyId = row.company ? await this.companyId(ctx, row.company, companies) : null;
     const tagIds = await this.tagIds(ctx, row.tags, tags);
     const existing = await this.prisma.contact.findUnique({
@@ -220,6 +222,11 @@ export class ContactImportService {
       });
       return 'created';
     }
+    const active = existing.deletedAt === null;
+    // BOLA: un contacto vivo de otro usuario no se pisa sin crm:contacts.write.all (error genérico de fila).
+    if (active && scope.write && existing.ownerId !== scope.write) {
+      throw new Error('contacto de otro usuario');
+    }
     const unchanged = isUnchanged(existing, row, companyId, tagIds);
     if (unchanged) return 'unchanged';
     await this.prisma.contact.update({
@@ -227,6 +234,8 @@ export class ContactImportService {
       data: {
         name: row.name,
         deletedAt: null,
+        // Restaurar uno borrado lo deja a nombre de quien importa.
+        ...(active ? {} : { ownerId: ctx.userId }),
         ...(row.phone !== undefined ? { phone: row.phone } : {}),
         ...(row.jobTitle !== undefined ? { jobTitle: row.jobTitle } : {}),
         ...(row.company ? { companyId } : {}),
@@ -297,7 +306,8 @@ export class ContactImportService {
   }
 
   /** Exporta los contactos (mismos filtros que el listado) como CSV, en tandas, respetando el backpressure. */
-  async exportCsv(query: ContactQuery, out: Writable): Promise<void> {
+  async exportCsv(query: ContactQuery, out: Writable, ctx: Ctx): Promise<void> {
+    const scope = ownerScope(ctx, 'contacts');
     const write = async (text: string): Promise<boolean> => {
       if (out.destroyed) return false;
       if (!out.write(text)) await once(out, 'drain');
@@ -306,7 +316,7 @@ export class ContactImportService {
     await write(
       csvLine(['name', 'email', 'phone', 'jobTitle', 'company', 'tags', 'owner', 'createdAt']),
     );
-    const where = contactWhere(query);
+    const where = contactWhere(query, scope);
     let cursor: string | undefined;
     for (;;) {
       const rows = await this.prisma.contact.findMany({

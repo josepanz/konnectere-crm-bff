@@ -102,6 +102,15 @@ Todas las entidades editables: `id` uuidv7 (Postgres 18 `uuidv7()`), `createdBy/
 El rol `crm-manager` los incluye todos; `crm-viewer` sólo tiene lectura (`contacts.read`, `deals.read`, `companies.read`,
 `activities.read`). El usuario `demo.admin` tiene `platform-admin` y `demo.viewer` tiene `crm-viewer`.
 
+### Alcance por dueño (BOLA)
+
+Empresas, contactos, deals y actividades tienen dueño (`ownerId`). Sin `crm:<recurso>.read.all` un usuario solo lee sus
+registros: el listado, el tablero, el export, las líneas de tiempo y el dashboard se filtran por el usuario de la sesión
+(un `ownerId` ajeno en el query se ignora) y la lectura por id de un registro ajeno responde **404**. Sin
+`crm:<recurso>.write.all` solo edita, mueve o borra los suyos (**404** si no) y no puede asignar a otro usuario
+(**403**); el import tampoco pisa contactos vivos de otro usuario (la fila queda como fallida). En el realm de dev,
+`crm-manager` tiene todos los `.all` y `crm-viewer` los `.read.all`.
+
 ## Integraciones opcionales (puertos)
 
 | Puerto       | Adaptadores           | Dispara                                                                                                  | Destino                                                                                                                                             |

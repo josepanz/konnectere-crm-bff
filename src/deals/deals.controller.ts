@@ -37,21 +37,21 @@ export class DealsController {
   @Get()
   @RequirePermissions('crm:deals.read')
   @ApiOperation({ summary: 'Listar deals (cursor, búsqueda q, filtros y sort)' })
-  list(@Query() query: unknown) {
-    return this.deals.list(parseOrBadRequest(dealQuery, query));
+  list(@CurrentCtx() ctx: Ctx, @Query() query: unknown) {
+    return this.deals.list(parseOrBadRequest(dealQuery, query), ctx);
   }
 
   @Get('board')
   @RequirePermissions('crm:deals.read')
   @ApiOperation({ summary: 'Tablero kanban: columnas por etapa con sus deals' })
-  board(@Query() query: unknown) {
-    return this.deals.board(parseOrBadRequest(boardQuery, query));
+  board(@CurrentCtx() ctx: Ctx, @Query() query: unknown) {
+    return this.deals.board(parseOrBadRequest(boardQuery, query), ctx);
   }
 
   @Get(':id')
   @RequirePermissions('crm:deals.read')
-  get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.deals.get(id);
+  get(@CurrentCtx() ctx: Ctx, @Param('id', ParseUUIDPipe) id: string) {
+    return this.deals.get(id, ctx);
   }
 
   @Post()
