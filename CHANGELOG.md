@@ -1,3 +1,19 @@
+## [2.0.0-beta.1](https://github.com/konnectere/konnectere-crm-bff/compare/v1.8.0...v2.0.0-beta.1) (2026-12-31)
+
+### ⚠ BREAKING CHANGES
+
+* **crm:** users without the new crm:<resource>.read.all and
+  write.all permissions only see and modify their own records. Grant them
+  to managers and viewers that must keep the global view.
+
+### Features
+
+* **contacts:** limita por usuario el export e import de contactos ([8a01c74](https://github.com/konnectere/konnectere-crm-bff/commit/8a01c7483d9e3d2de5f6fa8fbbf54eb5f7add897))
+
+### Bug Fixes
+
+* **crm:** scope companies, contacts, deals and activities to their owner ([ed2c15a](https://github.com/konnectere/konnectere-crm-bff/commit/ed2c15a23ce52c2da52d63cc93b4a222a2561aeb))
+
 ## [1.8.0](https://github.com/josepanz/konnectere-crm-bff/compare/v1.7.0...v1.8.0) (2026-12-24)
 
 ### Features
