@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Ctx } from '../common/ctx.js';
 import { conflictOrNotFound } from '../common/errors.js';
+import { assertAssignable, listOwner, ownedBy, ownerScope } from '../common/ownership.js';
 import { paginate, parseSort, type Page } from '../common/pagination.js';
 import { assertRefs, tagSelect } from '../common/refs.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -27,7 +28,8 @@ export class DealsService {
     private readonly integrations: IntegrationsService,
   ) {}
 
-  list(query: DealQuery): Promise<Page<DealView>> {
+  list(query: DealQuery, ctx: Ctx): Promise<Page<DealView>> {
+    const scope = ownerScope(ctx, 'deals');
     const sort = parseSort(query.sort, SORTS, { field: 'createdAt', dir: 'desc' });
     const kindOf = { open: 'OPEN', won: 'WON', lost: 'LOST' } as const;
     const filters: Prisma.DealWhereInput = {
@@ -36,7 +38,7 @@ export class DealsService {
       ...(query.stageId ? { stageId: query.stageId } : {}),
       ...(query.companyId ? { companyId: query.companyId } : {}),
       ...(query.contactId ? { contactId: query.contactId } : {}),
-      ...(query.ownerId ? { ownerId: query.ownerId } : {}),
+      ...listOwner(scope, query.ownerId),
       ...(query.currency ? { currency: query.currency } : {}),
       ...(query.status ? { stage: { kind: kindOf[query.status] } } : {}),
       ...(query.tagId ? { tags: { some: { id: query.tagId } } } : {}),
@@ -57,7 +59,8 @@ export class DealsService {
   }
 
   /** Tablero kanban: una columna por etapa con sus primeros deals (más recientes) y el total real. */
-  async board(query: BoardQuery) {
+  async board(query: BoardQuery, ctx: Ctx) {
+    const scope = ownerScope(ctx, 'deals');
     const pipeline = query.pipelineId
       ? await this.prisma.pipeline.findFirst({
           where: { id: query.pipelineId, deletedAt: null },
@@ -72,7 +75,7 @@ export class DealsService {
     const base: Prisma.DealWhereInput = {
       deletedAt: null,
       pipelineId: pipeline.id,
-      ...(query.ownerId ? { ownerId: query.ownerId } : {}),
+      ...listOwner(scope, query.ownerId),
       ...(query.q ? { title: { contains: query.q, mode: 'insensitive' } } : {}),
     };
     const columns = await Promise.all(
@@ -93,9 +96,11 @@ export class DealsService {
     return { pipeline: { id: pipeline.id, name: pipeline.name }, columns };
   }
 
-  async get(id: string): Promise<DealView> {
+  /** 404 también si existe pero no es del usuario (sin `crm:deals.read.all`). */
+  async get(id: string, ctx: Ctx): Promise<DealView> {
+    const scope = ownerScope(ctx, 'deals');
     const deal = await this.prisma.deal.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...ownedBy(scope.read) },
       include: dealInclude,
     });
     if (!deal) throw new NotFoundException('Deal no encontrado');
@@ -103,6 +108,8 @@ export class DealsService {
   }
 
   async create(ctx: Ctx, input: CreateDeal): Promise<DealView> {
+    const scope = ownerScope(ctx, 'deals');
+    assertAssignable(scope, input.ownerId);
     await assertRefs(this.prisma, {
       companyId: input.companyId,
       contactId: input.contactId,
@@ -132,6 +139,9 @@ export class DealsService {
   }
 
   async update(ctx: Ctx, id: string, expected: number, input: UpdateDeal): Promise<DealView> {
+    const scope = ownerScope(ctx, 'deals');
+    assertAssignable(scope, input.ownerId);
+    const mine = ownedBy(scope.write);
     await assertRefs(this.prisma, {
       companyId: input.companyId,
       contactId: input.contactId,
@@ -140,19 +150,22 @@ export class DealsService {
     const { tagIds, version: _version, ...data } = input;
     const before = input.ownerId
       ? await this.prisma.deal.findFirst({
-          where: { id, deletedAt: null },
+          where: { id, deletedAt: null, ...mine },
           select: { ownerId: true },
         })
       : null;
     const deal = await this.prisma.$transaction(async (tx) => {
       const result = await tx.deal.updateMany({
-        where: { id, version: expected, deletedAt: null },
+        where: { id, version: expected, deletedAt: null, ...mine },
         data: { ...data, updatedBy: ctx.userId, version: { increment: 1 } },
       });
       if (result.count === 0) {
         throw conflictOrNotFound(
           'registro',
-          await tx.deal.findFirst({ where: { id, deletedAt: null }, select: { version: true } }),
+          await tx.deal.findFirst({
+            where: { id, deletedAt: null, ...mine },
+            select: { version: true },
+          }),
         );
       }
       return tx.deal.update({
@@ -170,9 +183,10 @@ export class DealsService {
 
   /** Mueve el deal de etapa (kanban): ajusta probabilidad y cierre, y registra una actividad automática. */
   async moveStage(ctx: Ctx, id: string, expected: number, input: MoveStage): Promise<DealView> {
+    const scope = ownerScope(ctx, 'deals');
     const result = await this.prisma.$transaction(async (tx) => {
       const current = await tx.deal.findFirst({
-        where: { id, deletedAt: null },
+        where: { id, deletedAt: null, ...ownedBy(scope.write) },
         include: { stage: true },
       });
       if (!current) throw new NotFoundException('Deal no encontrado');
@@ -245,15 +259,17 @@ export class DealsService {
   }
 
   async remove(ctx: Ctx, id: string, expected: number): Promise<void> {
+    const scope = ownerScope(ctx, 'deals');
+    const mine = ownedBy(scope.write);
     const result = await this.prisma.deal.updateMany({
-      where: { id, deletedAt: null, version: expected },
+      where: { id, deletedAt: null, version: expected, ...mine },
       data: { deletedAt: new Date(), updatedBy: ctx.userId, version: { increment: 1 } },
     });
     if (result.count === 0) {
       throw conflictOrNotFound(
         'registro',
         await this.prisma.deal.findFirst({
-          where: { id, deletedAt: null },
+          where: { id, deletedAt: null, ...mine },
           select: { version: true },
         }),
       );

@@ -36,14 +36,14 @@ export class ActivitiesController {
   @Get('activities')
   @RequirePermissions('crm:activities.read')
   @ApiOperation({ summary: 'Listar actividades (filtros overdue/dueFrom/dueTo/completed, cursor)' })
-  list(@Query() query: unknown) {
-    return this.activities.list(parseOrBadRequest(activityQuery, query));
+  list(@CurrentCtx() ctx: Ctx, @Query() query: unknown) {
+    return this.activities.list(parseOrBadRequest(activityQuery, query), ctx);
   }
 
   @Get('activities/:id')
   @RequirePermissions('crm:activities.read')
-  get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.activities.get(id);
+  get(@CurrentCtx() ctx: Ctx, @Param('id', ParseUUIDPipe) id: string) {
+    return this.activities.get(id, ctx);
   }
 
   @Post('activities')
@@ -80,13 +80,21 @@ export class ActivitiesController {
 
   @Get('companies/:id/timeline')
   @RequirePermissions('crm:companies.read')
-  companyTimeline(@Param('id', ParseUUIDPipe) id: string, @Query() query: unknown) {
-    return this.activities.companyTimeline(id, parseOrBadRequest(timelineQuery, query));
+  companyTimeline(
+    @CurrentCtx() ctx: Ctx,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: unknown,
+  ) {
+    return this.activities.companyTimeline(id, parseOrBadRequest(timelineQuery, query), ctx);
   }
 
   @Get('contacts/:id/timeline')
   @RequirePermissions('crm:contacts.read')
-  contactTimeline(@Param('id', ParseUUIDPipe) id: string, @Query() query: unknown) {
-    return this.activities.contactTimeline(id, parseOrBadRequest(timelineQuery, query));
+  contactTimeline(
+    @CurrentCtx() ctx: Ctx,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: unknown,
+  ) {
+    return this.activities.contactTimeline(id, parseOrBadRequest(timelineQuery, query), ctx);
   }
 }

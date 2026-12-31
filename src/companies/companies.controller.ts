@@ -31,14 +31,14 @@ export class CompaniesController {
   @Get()
   @RequirePermissions('crm:companies.read')
   @ApiOperation({ summary: 'Listar empresas (cursor, búsqueda q, filtros y sort)' })
-  list(@Query() query: unknown) {
-    return this.companies.list(parseOrBadRequest(companyQuery, query));
+  list(@CurrentCtx() ctx: Ctx, @Query() query: unknown) {
+    return this.companies.list(parseOrBadRequest(companyQuery, query), ctx);
   }
 
   @Get(':id')
   @RequirePermissions('crm:companies.read')
-  get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.companies.get(id);
+  get(@CurrentCtx() ctx: Ctx, @Param('id', ParseUUIDPipe) id: string) {
+    return this.companies.get(id, ctx);
   }
 
   @Post()

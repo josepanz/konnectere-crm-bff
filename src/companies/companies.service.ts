@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Ctx } from '../common/ctx.js';
 import { conflictOrNotFound } from '../common/errors.js';
+import { assertAssignable, listOwner, ownedBy, ownerScope } from '../common/ownership.js';
 import { paginate, parseSort, type Page } from '../common/pagination.js';
 import { assertRefs, tagSelect } from '../common/refs.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -20,11 +21,12 @@ export class CompaniesService {
     private readonly integrations: IntegrationsService,
   ) {}
 
-  async list(query: CompanyQuery): Promise<Page<CompanyView>> {
+  async list(query: CompanyQuery, ctx: Ctx): Promise<Page<CompanyView>> {
+    const scope = ownerScope(ctx, 'companies');
     const sort = parseSort(query.sort, SORTS, { field: 'createdAt', dir: 'desc' });
     const filters: Prisma.CompanyWhereInput = {
       deletedAt: null,
-      ...(query.ownerId ? { ownerId: query.ownerId } : {}),
+      ...listOwner(scope, query.ownerId),
       ...(query.industry ? { industry: { equals: query.industry, mode: 'insensitive' } } : {}),
       ...(query.size ? { size: query.size } : {}),
       ...(query.tagId ? { tags: { some: { id: query.tagId } } } : {}),
@@ -51,9 +53,11 @@ export class CompaniesService {
     });
   }
 
-  async get(id: string): Promise<CompanyView> {
+  /** 404 también si existe pero no es del usuario (sin `crm:companies.read.all`). */
+  async get(id: string, ctx: Ctx): Promise<CompanyView> {
+    const scope = ownerScope(ctx, 'companies');
     const company = await this.prisma.company.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...ownedBy(scope.read) },
       include,
     });
     if (!company) throw new NotFoundException('Empresa no encontrada');
@@ -61,6 +65,8 @@ export class CompaniesService {
   }
 
   async create(ctx: Ctx, input: CreateCompany): Promise<CompanyView> {
+    const scope = ownerScope(ctx, 'companies');
+    assertAssignable(scope, input.ownerId);
     await assertRefs(this.prisma, { tagIds: input.tagIds });
     const { tagIds, ownerId, ...data } = input;
     const company = await this.prisma.company.create({
@@ -78,17 +84,23 @@ export class CompaniesService {
   }
 
   async update(ctx: Ctx, id: string, expected: number, input: UpdateCompany): Promise<CompanyView> {
+    const scope = ownerScope(ctx, 'companies');
+    assertAssignable(scope, input.ownerId);
     await assertRefs(this.prisma, { tagIds: input.tagIds });
     const { tagIds, version: _version, ...data } = input;
+    const mine = ownedBy(scope.write);
     const company = await this.prisma.$transaction(async (tx) => {
       const result = await tx.company.updateMany({
-        where: { id, version: expected, deletedAt: null },
+        where: { id, version: expected, deletedAt: null, ...mine },
         data: { ...data, updatedBy: ctx.userId, version: { increment: 1 } },
       });
       if (result.count === 0) {
         throw conflictOrNotFound(
           'registro',
-          await tx.company.findFirst({ where: { id, deletedAt: null }, select: { version: true } }),
+          await tx.company.findFirst({
+            where: { id, deletedAt: null, ...mine },
+            select: { version: true },
+          }),
         );
       }
       return tx.company.update({
@@ -102,15 +114,20 @@ export class CompaniesService {
   }
 
   async remove(ctx: Ctx, id: string, expected: number): Promise<void> {
+    const scope = ownerScope(ctx, 'companies');
+    const mine = ownedBy(scope.write);
     await this.prisma.$transaction(async (tx) => {
       const result = await tx.company.updateMany({
-        where: { id, deletedAt: null, version: expected },
+        where: { id, deletedAt: null, version: expected, ...mine },
         data: { deletedAt: new Date(), updatedBy: ctx.userId, version: { increment: 1 } },
       });
       if (result.count === 0) {
         throw conflictOrNotFound(
           'registro',
-          await tx.company.findFirst({ where: { id, deletedAt: null }, select: { version: true } }),
+          await tx.company.findFirst({
+            where: { id, deletedAt: null, ...mine },
+            select: { version: true },
+          }),
         );
       }
       // Los registros que la referenciaban quedan sin empresa (no apuntan a un registro borrado).

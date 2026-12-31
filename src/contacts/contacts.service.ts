@@ -1,6 +1,13 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Ctx } from '../common/ctx.js';
 import { conflictOrNotFound } from '../common/errors.js';
+import {
+  assertAssignable,
+  listOwner,
+  ownedBy,
+  ownerScope,
+  type OwnerScope,
+} from '../common/ownership.js';
 import { paginate, parseSort, type Page } from '../common/pagination.js';
 import { assertRefs, tagSelect } from '../common/refs.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -17,10 +24,13 @@ export type ContactView = Prisma.ContactGetPayload<{ include: typeof contactIncl
 
 const SORTS = { createdAt: 'date', updatedAt: 'date', name: 'string' } as const;
 
-export function contactWhere(query: Pick<ContactQuery, 'q' | 'ownerId' | 'companyId' | 'tagId'>) {
+export function contactWhere(
+  query: Pick<ContactQuery, 'q' | 'ownerId' | 'companyId' | 'tagId'>,
+  scope: OwnerScope,
+) {
   return {
     deletedAt: null,
-    ...(query.ownerId ? { ownerId: query.ownerId } : {}),
+    ...listOwner(scope, query.ownerId),
     ...(query.companyId ? { companyId: query.companyId } : {}),
     ...(query.tagId ? { tags: { some: { id: query.tagId } } } : {}),
     ...(query.q
@@ -41,9 +51,10 @@ export class ContactsService {
     private readonly integrations: IntegrationsService,
   ) {}
 
-  list(query: ContactQuery): Promise<Page<ContactView>> {
+  list(query: ContactQuery, ctx: Ctx): Promise<Page<ContactView>> {
+    const scope = ownerScope(ctx, 'contacts');
     const sort = parseSort(query.sort, SORTS, { field: 'createdAt', dir: 'desc' });
-    const filters = contactWhere(query);
+    const filters = contactWhere(query, scope);
     return paginate<ContactView, Prisma.ContactWhereInput>({
       limit: query.limit,
       cursor: query.cursor,
@@ -58,9 +69,11 @@ export class ContactsService {
     });
   }
 
-  async get(id: string): Promise<ContactView> {
+  /** 404 también si existe pero no es del usuario (sin `crm:contacts.read.all`). */
+  async get(id: string, ctx: Ctx): Promise<ContactView> {
+    const scope = ownerScope(ctx, 'contacts');
     const contact = await this.prisma.contact.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...ownedBy(scope.read) },
       include: contactInclude,
     });
     if (!contact) throw new NotFoundException('Contacto no encontrado');
@@ -68,6 +81,8 @@ export class ContactsService {
   }
 
   async create(ctx: Ctx, input: CreateContact): Promise<ContactView> {
+    const scope = ownerScope(ctx, 'contacts');
+    assertAssignable(scope, input.ownerId);
     await assertRefs(this.prisma, { companyId: input.companyId, tagIds: input.tagIds });
     const { tagIds, ownerId, ...data } = input;
     const tags = tagIds ? { connect: tagIds.map((id) => ({ id })) } : undefined;
@@ -119,19 +134,22 @@ export class ContactsService {
   }
 
   async update(ctx: Ctx, id: string, expected: number, input: UpdateContact): Promise<ContactView> {
+    const scope = ownerScope(ctx, 'contacts');
+    assertAssignable(scope, input.ownerId);
     await assertRefs(this.prisma, { companyId: input.companyId, tagIds: input.tagIds });
     const { tagIds, version: _version, ...data } = input;
+    const mine = ownedBy(scope.write);
     try {
       const contact = await this.prisma.$transaction(async (tx) => {
         const result = await tx.contact.updateMany({
-          where: { id, version: expected, deletedAt: null },
+          where: { id, version: expected, deletedAt: null, ...mine },
           data: { ...data, updatedBy: ctx.userId, version: { increment: 1 } },
         });
         if (result.count === 0) {
           throw conflictOrNotFound(
             'registro',
             await tx.contact.findFirst({
-              where: { id, deletedAt: null },
+              where: { id, deletedAt: null, ...mine },
               select: { version: true },
             }),
           );
@@ -150,15 +168,20 @@ export class ContactsService {
   }
 
   async remove(ctx: Ctx, id: string, expected: number): Promise<void> {
+    const scope = ownerScope(ctx, 'contacts');
+    const mine = ownedBy(scope.write);
     await this.prisma.$transaction(async (tx) => {
       const result = await tx.contact.updateMany({
-        where: { id, deletedAt: null, version: expected },
+        where: { id, deletedAt: null, version: expected, ...mine },
         data: { deletedAt: new Date(), updatedBy: ctx.userId, version: { increment: 1 } },
       });
       if (result.count === 0) {
         throw conflictOrNotFound(
           'registro',
-          await tx.contact.findFirst({ where: { id, deletedAt: null }, select: { version: true } }),
+          await tx.contact.findFirst({
+            where: { id, deletedAt: null, ...mine },
+            select: { version: true },
+          }),
         );
       }
       await tx.deal.updateMany({ where: { contactId: id }, data: { contactId: null } });

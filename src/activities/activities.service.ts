@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Ctx } from '../common/ctx.js';
 import { conflictOrNotFound } from '../common/errors.js';
+import { assertAssignable, listOwner, ownedBy, ownerScope } from '../common/ownership.js';
 import { paginate, parseSort, type Page, type SortSpec } from '../common/pagination.js';
 import { assertRefs } from '../common/refs.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -48,13 +49,14 @@ export class ActivitiesService {
     private readonly integrations: IntegrationsService,
   ) {}
 
-  list(query: ActivityQuery): Promise<Page<ActivityView>> {
+  list(query: ActivityQuery, ctx: Ctx): Promise<Page<ActivityView>> {
+    const scope = ownerScope(ctx, 'activities');
     const sort = parseSort(query.sort, SORTS, { field: 'createdAt', dir: 'desc' });
     const dueAt = dueFilter(query, sort.field);
     const filters: Prisma.ActivityWhereInput = {
       deletedAt: null,
       ...(query.type ? { type: query.type } : {}),
-      ...(query.ownerId ? { ownerId: query.ownerId } : {}),
+      ...listOwner(scope, query.ownerId),
       ...(query.companyId ? { companyId: query.companyId } : {}),
       ...(query.contactId ? { contactId: query.contactId } : {}),
       ...(query.dealId ? { dealId: query.dealId } : {}),
@@ -67,11 +69,28 @@ export class ActivitiesService {
     return this.page(filters, sort, query);
   }
 
-  /** Línea de tiempo de una empresa: sus actividades y las de sus contactos y deals. */
-  companyTimeline(companyId: string, query: TimelineQuery): Promise<Page<ActivityView>> {
+  /**
+   * Línea de tiempo de una empresa: sus actividades y las de sus contactos y deals. 404 si la empresa no es visible
+   * para el usuario; las actividades respetan además el alcance de `activities`.
+   */
+  async companyTimeline(
+    companyId: string,
+    query: TimelineQuery,
+    ctx: Ctx,
+  ): Promise<Page<ActivityView>> {
+    const scopes = {
+      parent: ownerScope(ctx, 'companies'),
+      activities: ownerScope(ctx, 'activities'),
+    };
+    const company = await this.prisma.company.findFirst({
+      where: { id: companyId, deletedAt: null, ...ownedBy(scopes.parent.read) },
+      select: { id: true },
+    });
+    if (!company) throw new NotFoundException('Empresa no encontrada');
     return this.page(
       {
         deletedAt: null,
+        ...ownedBy(scopes.activities.read),
         OR: [
           { companyId },
           { contact: { companyId, deletedAt: null } },
@@ -83,10 +102,27 @@ export class ActivitiesService {
     );
   }
 
-  /** Línea de tiempo de un contacto: sus actividades y las de sus deals. */
-  contactTimeline(contactId: string, query: TimelineQuery): Promise<Page<ActivityView>> {
+  /** Línea de tiempo de un contacto: sus actividades y las de sus deals (mismo alcance que la de empresa). */
+  async contactTimeline(
+    contactId: string,
+    query: TimelineQuery,
+    ctx: Ctx,
+  ): Promise<Page<ActivityView>> {
+    const scopes = {
+      parent: ownerScope(ctx, 'contacts'),
+      activities: ownerScope(ctx, 'activities'),
+    };
+    const contact = await this.prisma.contact.findFirst({
+      where: { id: contactId, deletedAt: null, ...ownedBy(scopes.parent.read) },
+      select: { id: true },
+    });
+    if (!contact) throw new NotFoundException('Contacto no encontrado');
     return this.page(
-      { deletedAt: null, OR: [{ contactId }, { deal: { contactId, deletedAt: null } }] },
+      {
+        deletedAt: null,
+        ...ownedBy(scopes.activities.read),
+        OR: [{ contactId }, { deal: { contactId, deletedAt: null } }],
+      },
       { field: 'createdAt', dir: 'desc', kind: 'date' },
       query,
     );
@@ -111,9 +147,11 @@ export class ActivitiesService {
     });
   }
 
-  async get(id: string): Promise<ActivityView> {
+  /** 404 también si existe pero no es del usuario (sin `crm:activities.read.all`). */
+  async get(id: string, ctx: Ctx): Promise<ActivityView> {
+    const scope = ownerScope(ctx, 'activities');
     const activity = await this.prisma.activity.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, ...ownedBy(scope.read) },
       include: activityInclude,
     });
     if (!activity) throw new NotFoundException('Actividad no encontrada');
@@ -121,6 +159,8 @@ export class ActivitiesService {
   }
 
   async create(ctx: Ctx, input: CreateActivity): Promise<ActivityView> {
+    const scope = ownerScope(ctx, 'activities');
+    assertAssignable(scope, input.ownerId);
     await assertRefs(this.prisma, input);
     const { ownerId, ...data } = input;
     const activity = await this.prisma.activity.create({
@@ -146,17 +186,20 @@ export class ActivitiesService {
     expected: number,
     input: UpdateActivity,
   ): Promise<ActivityView> {
+    const scope = ownerScope(ctx, 'activities');
+    assertAssignable(scope, input.ownerId);
+    const mine = ownedBy(scope.write);
     await assertRefs(this.prisma, input);
     const { completed, version: _version, ...data } = input;
     const before = input.ownerId
       ? await this.prisma.activity.findFirst({
-          where: { id, deletedAt: null },
+          where: { id, deletedAt: null, ...mine },
           select: { ownerId: true },
         })
       : null;
     const activity = await this.prisma.$transaction(async (tx) => {
       const result = await tx.activity.updateMany({
-        where: { id, version: expected, deletedAt: null },
+        where: { id, version: expected, deletedAt: null, ...mine },
         data: {
           ...data,
           ...(completed === undefined ? {} : { completedAt: completed ? new Date() : null }),
@@ -170,7 +213,7 @@ export class ActivitiesService {
         throw conflictOrNotFound(
           'registro',
           await tx.activity.findFirst({
-            where: { id, deletedAt: null },
+            where: { id, deletedAt: null, ...mine },
             select: { version: true },
           }),
         );
@@ -183,15 +226,17 @@ export class ActivitiesService {
   }
 
   async remove(ctx: Ctx, id: string, expected: number): Promise<void> {
+    const scope = ownerScope(ctx, 'activities');
+    const mine = ownedBy(scope.write);
     const result = await this.prisma.activity.updateMany({
-      where: { id, deletedAt: null, version: expected },
+      where: { id, deletedAt: null, version: expected, ...mine },
       data: { deletedAt: new Date(), updatedBy: ctx.userId, version: { increment: 1 } },
     });
     if (result.count === 0) {
       throw conflictOrNotFound(
         'registro',
         await this.prisma.activity.findFirst({
-          where: { id, deletedAt: null },
+          where: { id, deletedAt: null, ...mine },
           select: { version: true },
         }),
       );

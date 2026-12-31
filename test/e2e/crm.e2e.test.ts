@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   ALL_PERMISSIONS,
+  OWN_PERMISSIONS,
   boot,
   TEST_ORIGIN,
   type Harness,
@@ -22,7 +23,14 @@ afterAll(async () => {
 beforeEach(async () => {
   await h.reset();
   admin = h.user('admin', ALL_PERMISSIONS);
-  viewer = h.user('viewer', ['crm:contacts.read', 'crm:deals.read', 'crm:companies.read']);
+  viewer = h.user('viewer', [
+    'crm:contacts.read',
+    'crm:deals.read',
+    'crm:companies.read',
+    'crm:contacts.read.all',
+    'crm:deals.read.all',
+    'crm:companies.read.all',
+  ]);
 });
 
 interface Stage {
@@ -145,6 +153,98 @@ describe('autenticación, CSRF y permisos', () => {
   it('platform:admin satisface cualquier permiso', async () => {
     const root = h.user('root', ['platform:admin']);
     await h.as(root).post('/companies').send({ name: 'Root Co' }).expect(201);
+  });
+});
+
+describe('alcance por dueño (BOLA)', () => {
+  let ana: TestUser;
+  let beto: TestUser;
+  beforeEach(() => {
+    ana = h.user('ana', OWN_PERMISSIONS);
+    beto = h.user('beto', OWN_PERMISSIONS);
+  });
+
+  it('empresas: cada uno lista solo lo suyo aunque pida ownerId ajeno; por id ajeno 404', async () => {
+    const mine = await h.as(ana).post('/companies').send({ name: 'Ana Co' }).expect(201);
+    const theirs = await h.as(beto).post('/companies').send({ name: 'Beto Co' }).expect(201);
+    const list = await h.as(ana).get(`/companies?ownerId=${beto.userId}`).expect(200);
+    expect(list.body.items.map((c: { name: string }) => c.name)).toEqual(['Ana Co']);
+    await h.as(ana).get(`/companies/${mine.body.id}`).expect(200);
+    await h.as(ana).get(`/companies/${theirs.body.id}`).expect(404);
+    await h.as(ana).get(`/companies/${theirs.body.id}/timeline`).expect(404);
+    await h
+      .as(ana)
+      .patch(`/companies/${theirs.body.id}`)
+      .send({ name: 'Hack', version: 1 })
+      .expect(404);
+    await h.as(ana).delete(`/companies/${theirs.body.id}`).set('If-Match', '"1"').expect(404);
+    // Con lectura global (admin) ve las dos.
+    const all = await h.as(admin).get('/companies').expect(200);
+    expect(all.body.items).toHaveLength(2);
+    const byOwner = await h.as(admin).get(`/companies?ownerId=${beto.userId}`).expect(200);
+    expect(byOwner.body.items.map((c: { name: string }) => c.name)).toEqual(['Beto Co']);
+  });
+
+  it('asignar a otro usuario exige write.all (403); admin puede', async () => {
+    await h.as(ana).post('/companies').send({ name: 'X', ownerId: beto.userId }).expect(403);
+    await h.as(ana).post('/contacts').send({ name: 'X', ownerId: beto.userId }).expect(403);
+    const own = await h.as(ana).post('/companies').send({ name: 'Mía' }).expect(201);
+    await h
+      .as(ana)
+      .patch(`/companies/${own.body.id}`)
+      .send({ ownerId: beto.userId, version: 1 })
+      .expect(403);
+    await h.as(admin).post('/companies').send({ name: 'Y', ownerId: beto.userId }).expect(201);
+  });
+
+  it('contactos, deals y actividades: lectura, edición y export limitados al dueño', async () => {
+    await pipeline();
+    const contact = await h
+      .as(beto)
+      .post('/contacts')
+      .send({ name: 'Cliente Beto', email: 'cb@example.test' })
+      .expect(201);
+    const deal = await h
+      .as(beto)
+      .post('/deals')
+      .send({ title: 'Deal Beto', currency: 'USD', amount: '10' })
+      .expect(201);
+    const activity = await h
+      .as(beto)
+      .post('/activities')
+      .send({ type: 'TASK', subject: 'Llamar' })
+      .expect(201);
+    await h.as(ana).get(`/contacts/${contact.body.id}`).expect(404);
+    await h.as(ana).get(`/contacts/${contact.body.id}/timeline`).expect(404);
+    await h.as(ana).get(`/deals/${deal.body.id}`).expect(404);
+    await h.as(ana).get(`/activities/${activity.body.id}`).expect(404);
+    expect((await h.as(ana).get('/contacts').expect(200)).body.items).toHaveLength(0);
+    expect((await h.as(ana).get('/deals').expect(200)).body.items).toHaveLength(0);
+    expect((await h.as(ana).get('/activities').expect(200)).body.items).toHaveLength(0);
+    const board = await h.as(ana).get('/deals/board').expect(200);
+    expect(board.body.columns.reduce((n: number, c: { count: number }) => n + c.count, 0)).toBe(0);
+    const stageId = board.body.columns[1].stage.id as string;
+    await h.as(ana).patch(`/deals/${deal.body.id}/stage`).send({ stageId, version: 1 }).expect(404);
+    await h
+      .as(ana)
+      .patch(`/activities/${activity.body.id}`)
+      .send({ completed: true, version: 1 })
+      .expect(404);
+    const csv = await h.as(ana).get('/contacts/export').expect(200);
+    expect(csv.text).not.toContain('cb@example.test');
+    const kpis = await h.as(ana).get('/dashboard').expect(200);
+    expect(kpis.body.openDeals).toBe(0);
+    // El import no pisa el contacto vivo de otro usuario.
+    const report = await h
+      .as(ana)
+      .post('/contacts/import')
+      .set('Content-Type', 'text/csv')
+      .send('name,email\nPisado,cb@example.test')
+      .expect(200);
+    expect(report.body).toMatchObject({ failed: 1, updated: 0 });
+    expect((await h.as(beto).get(`/contacts/${contact.body.id}`).expect(200)).body.name).toBe(
+      'Cliente Beto',
+    );
   });
 });
 

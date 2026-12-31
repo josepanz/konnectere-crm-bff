@@ -39,20 +39,24 @@ export class ContactsController {
   @Get()
   @RequirePermissions('crm:contacts.read')
   @ApiOperation({ summary: 'Listar contactos (cursor, búsqueda q, filtros y sort)' })
-  list(@Query() query: unknown) {
-    return this.contacts.list(parseOrBadRequest(contactQuery, query));
+  list(@CurrentCtx() ctx: Ctx, @Query() query: unknown) {
+    return this.contacts.list(parseOrBadRequest(contactQuery, query), ctx);
   }
 
   @Get('export')
   @RequirePermissions('crm:contacts.read')
   @ApiOperation({ summary: 'Exportar contactos a CSV (streaming; acepta los filtros del listado)' })
-  async export(@Query() query: unknown, @Res() res: Response): Promise<void> {
+  async export(
+    @CurrentCtx() ctx: Ctx,
+    @Query() query: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
     const filters = parseOrBadRequest(contactQuery, query);
     res.status(200);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="contacts.csv"');
     try {
-      await this.imports.exportCsv(filters, res);
+      await this.imports.exportCsv(filters, res, ctx);
     } finally {
       res.end();
     }
@@ -72,8 +76,8 @@ export class ContactsController {
 
   @Get(':id')
   @RequirePermissions('crm:contacts.read')
-  get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.contacts.get(id);
+  get(@CurrentCtx() ctx: Ctx, @Param('id', ParseUUIDPipe) id: string) {
+    return this.contacts.get(id, ctx);
   }
 
   @Post()

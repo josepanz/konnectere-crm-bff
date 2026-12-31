@@ -32,7 +32,19 @@ export const ALL_PERMISSIONS = [
   'crm:activities.write',
   'crm:pipelines.write',
   'crm:import.write',
+  // Alcance global (sin estos, cada usuario ve y modifica solo lo suyo).
+  'crm:companies.read.all',
+  'crm:companies.write.all',
+  'crm:contacts.read.all',
+  'crm:contacts.write.all',
+  'crm:deals.read.all',
+  'crm:deals.write.all',
+  'crm:activities.read.all',
+  'crm:activities.write.all',
 ] as const;
+
+/** Permisos de un vendedor: lee y escribe, pero solo sus propios registros. */
+export const OWN_PERMISSIONS = ALL_PERMISSIONS.filter((p) => !p.endsWith('.all'));
 
 export interface TestUser {
   userId: string;
