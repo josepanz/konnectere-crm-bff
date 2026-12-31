@@ -1,6 +1,6 @@
 {
   "name": "konnectere-crm-bff",
-  "version": "1.8.0",
+  "version": "2.0.0-next.1",
   "private": true,
   "description": "konnectere: BFF del dominio de ejemplo CRM (empresas, contactos, deals, actividades)",
   "license": "MIT",
@@ -40,8 +40,8 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@konnectere/bff-kit": "npm:@konnectere/konnectere-bff-kit@^1.16.0",
-    "@konnectere/contracts": "npm:@konnectere/konnectere-contracts@^1.15.0",
+    "@konnectere/bff-kit": "npm:@konnectere/konnectere-bff-kit@^2.0.0",
+    "@konnectere/contracts": "npm:@konnectere/konnectere-contracts@^2.0.0",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",

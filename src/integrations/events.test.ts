@@ -112,7 +112,7 @@ describe('IntegrationsService.emit (adaptador log)', () => {
   it('arma la emisión con actor, recurso y clave <evento>:<dedupe>', async () => {
     const emit = vi.fn(async (_e: EventEmission) => {});
     await service('log', { emit }).emit(
-      { userId: 'boss', provider: 'p', requestId: 'req-1' },
+      { userId: 'boss', provider: 'p', requestId: 'req-1', permissions: [] },
       {
         eventKey: 'crm.deal.assigned',
         resource: { type: 'deal', id: '77' },
