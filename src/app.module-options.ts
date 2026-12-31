@@ -3,7 +3,11 @@ import type { IncomingMessage } from 'node:http';
 import type { Params } from 'nestjs-pino';
 import {
   activeTraceContext,
+  MemoryRateLimitStore,
+  RedisRateLimitStore,
   traceLogFields,
+  type RateLimitStore,
+  type RedisCounterLike,
   type RedisLike,
   type SessionModuleOptions,
 } from '@konnectere/bff-kit';
@@ -77,4 +81,16 @@ export function sessionModuleOptions(config: AppConfig, redis?: RedisLike): Sess
     origins: config.origins,
     ...(redis ? { redis } : { redisUrl: session.redisUrl as string }),
   };
+}
+
+/** Store de `@RateLimit`: Redis (cupo compartido entre réplicas) si el cliente soporta INCR/PEXPIRE/PTTL; si no, memoria. */
+export function rateLimitStoreFor(redis?: RedisLike): RateLimitStore {
+  const client = redis as Partial<RedisCounterLike> | undefined;
+  const counters =
+    typeof client?.incr === 'function' &&
+    typeof client.pexpire === 'function' &&
+    typeof client.pttl === 'function';
+  return counters
+    ? new RedisRateLimitStore(client as RedisCounterLike)
+    : new MemoryRateLimitStore();
 }

@@ -12,6 +12,9 @@ import {
   dataAuditConfigFromEnv,
   PermissionsGuard,
   ProblemDetailsFilter,
+  RATE_LIMIT_STORE,
+  RateLimitGuard,
+  REDIS_CLIENT,
   RequestIdMiddleware,
   SessionGuard,
   SessionModule,
@@ -19,7 +22,7 @@ import {
   type RedisLike,
 } from '@konnectere/bff-kit';
 import { LoggerModule } from 'nestjs-pino';
-import { pinoHttpOptions, sessionModuleOptions } from './app.module-options.js';
+import { pinoHttpOptions, rateLimitStoreFor, sessionModuleOptions } from './app.module-options.js';
 import { ActivitiesModule } from './activities/activities.module.js';
 import {
   anchorIntervalFromEnv,
@@ -85,6 +88,13 @@ export class AppModule implements NestModule {
         AuditAnchorJob,
         // Orden: rate limit -> sesión -> CSRF (métodos no seguros) -> permisos del handler.
         { provide: APP_GUARD, useClass: ThrottlerGuard },
+        // Límites por ruta (`@RateLimit`, ej. import/export CSV): Redis si el cliente lo soporta, si no memoria.
+        {
+          provide: RATE_LIMIT_STORE,
+          inject: [{ token: REDIS_CLIENT, optional: true }],
+          useFactory: rateLimitStoreFor,
+        },
+        { provide: APP_GUARD, useClass: RateLimitGuard },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_GUARD, useClass: CsrfGuardExceptInternal },
         { provide: APP_GUARD, useClass: PermissionsGuard },

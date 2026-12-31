@@ -16,7 +16,7 @@ import {
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SESSION_SECURITY_SCHEME } from '../common/swagger.js';
-import { RequirePermissions } from '@konnectere/bff-kit';
+import { RateLimit, RequirePermissions } from '@konnectere/bff-kit';
 import type { Request, Response } from 'express';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
 import { expectedVersion } from '../common/optimistic.js';
@@ -45,6 +45,8 @@ export class ContactsController {
 
   @Get('export')
   @RequirePermissions('crm:contacts.read')
+  // Recorre toda la tabla en tandas: cupo por usuario.
+  @RateLimit({ max: 5, windowMs: 60_000, key: 'session' })
   @ApiOperation({ summary: 'Exportar contactos a CSV (streaming; acepta los filtros del listado)' })
   async export(
     @CurrentCtx() ctx: Ctx,
@@ -65,6 +67,8 @@ export class ContactsController {
   @Post('import')
   @HttpCode(200)
   @RequirePermissions('crm:import.write')
+  // Hasta miles de upserts por archivo: cupo por usuario.
+  @RateLimit({ max: 5, windowMs: 60_000, key: 'session' })
   @ApiOperation({
     summary: 'Importar contactos desde CSV (cuerpo `text/csv` en streaming; idempotente por email)',
   })
