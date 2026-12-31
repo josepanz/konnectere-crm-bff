@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
+import type { Ctx } from '../common/ctx.js';
+import { ownedBy, ownerScope } from '../common/ownership.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export const dashboardQuery = z.object({ pipelineId: z.uuid().optional() });
@@ -36,17 +38,32 @@ class Money {
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** KPIs: pipeline por etapa, monto ponderado, ganados del mes (UTC) y actividades vencidas. */
-  async get(pipelineId: string | undefined, now: Date = new Date()) {
+  /** Actividades vencidas (sin `crm:activities.read.all`, solo las del usuario). */
+  private overdue(ctx: Ctx, now: Date): Promise<number> {
+    return this.prisma.activity.count({
+      where: {
+        deletedAt: null,
+        completedAt: null,
+        dueAt: { lt: now },
+        system: false,
+        ...ownedBy(ownerScope(ctx, 'activities').read),
+      },
+    });
+  }
+
+  /**
+   * KPIs: pipeline por etapa, monto ponderado, ganados del mes (UTC) y actividades vencidas. Sin
+   * `crm:deals.read.all` / `crm:activities.read.all` solo cuenta los registros del usuario.
+   */
+  async get(pipelineId: string | undefined, ctx: Ctx, now: Date = new Date()) {
+    const dealsOwner = ownedBy(ownerScope(ctx, 'deals').read);
     const pipeline = await this.prisma.pipeline.findFirst({
       where: { deletedAt: null, ...(pipelineId ? { id: pipelineId } : {}) },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
       include: { stages: { orderBy: { position: 'asc' } } },
     });
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const overdueActivities = await this.prisma.activity.count({
-      where: { deletedAt: null, completedAt: null, dueAt: { lt: now }, system: false },
-    });
+    const overdueActivities = await this.overdue(ctx, now);
     if (!pipeline) {
       return {
         pipeline: null,
@@ -59,7 +76,7 @@ export class DashboardService {
     }
     const groups = await this.prisma.deal.groupBy({
       by: ['stageId', 'currency', 'probability'],
-      where: { deletedAt: null, pipelineId: pipeline.id },
+      where: { deletedAt: null, pipelineId: pipeline.id, ...dealsOwner },
       _count: { _all: true },
       _sum: { amount: true },
     });
@@ -89,6 +106,7 @@ export class DashboardService {
       where: {
         deletedAt: null,
         pipelineId: pipeline.id,
+        ...dealsOwner,
         stage: { kind: 'WON' },
         closedAt: { gte: monthStart },
       },

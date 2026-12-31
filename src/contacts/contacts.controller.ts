@@ -16,7 +16,7 @@ import {
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SESSION_SECURITY_SCHEME } from '../common/swagger.js';
-import { RequirePermissions } from '@konnectere/bff-kit';
+import { RateLimit, RequirePermissions } from '@konnectere/bff-kit';
 import type { Request, Response } from 'express';
 import { CurrentCtx, type Ctx } from '../common/ctx.js';
 import { expectedVersion } from '../common/optimistic.js';
@@ -39,20 +39,26 @@ export class ContactsController {
   @Get()
   @RequirePermissions('crm:contacts.read')
   @ApiOperation({ summary: 'Listar contactos (cursor, búsqueda q, filtros y sort)' })
-  list(@Query() query: unknown) {
-    return this.contacts.list(parseOrBadRequest(contactQuery, query));
+  list(@CurrentCtx() ctx: Ctx, @Query() query: unknown) {
+    return this.contacts.list(parseOrBadRequest(contactQuery, query), ctx);
   }
 
   @Get('export')
   @RequirePermissions('crm:contacts.read')
+  // Recorre toda la tabla en tandas: cupo por usuario.
+  @RateLimit({ max: 5, windowMs: 60_000, key: 'session' })
   @ApiOperation({ summary: 'Exportar contactos a CSV (streaming; acepta los filtros del listado)' })
-  async export(@Query() query: unknown, @Res() res: Response): Promise<void> {
+  async export(
+    @CurrentCtx() ctx: Ctx,
+    @Query() query: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
     const filters = parseOrBadRequest(contactQuery, query);
     res.status(200);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="contacts.csv"');
     try {
-      await this.imports.exportCsv(filters, res);
+      await this.imports.exportCsv(filters, res, ctx);
     } finally {
       res.end();
     }
@@ -61,6 +67,8 @@ export class ContactsController {
   @Post('import')
   @HttpCode(200)
   @RequirePermissions('crm:import.write')
+  // Hasta miles de upserts por archivo: cupo por usuario.
+  @RateLimit({ max: 5, windowMs: 60_000, key: 'session' })
   @ApiOperation({
     summary: 'Importar contactos desde CSV (cuerpo `text/csv` en streaming; idempotente por email)',
   })
@@ -72,8 +80,8 @@ export class ContactsController {
 
   @Get(':id')
   @RequirePermissions('crm:contacts.read')
-  get(@Param('id', ParseUUIDPipe) id: string) {
-    return this.contacts.get(id);
+  get(@CurrentCtx() ctx: Ctx, @Param('id', ParseUUIDPipe) id: string) {
+    return this.contacts.get(id, ctx);
   }
 
   @Post()
